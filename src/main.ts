@@ -4,7 +4,7 @@ import { renderBoard, renderMoves, renderPromotion } from "./ui/render";
 import type { GameState, PieceType, Position } from './engine/types';
 import { getLegalMoves, hasLegalMoves, isInCheck } from './engine/check';
 import { applyMove, createInitialState } from './engine/game';
-import { isInsufficientMaterial } from './engine/draw';
+import { isInsufficientMaterial, isThreefoldRepetition } from './engine/draw';
 import { moveToSan } from './engine/notation';
 
 const app = document.getElementById('app')!;
@@ -64,6 +64,10 @@ function playMove(from: Position, to: Position, promotion?: PieceType): void{
   if (state.halfmoveClock >= 100){
     gameOver = true;
     status.textContent = 'DRAW: 50-move rule';
+  }
+  if (isThreefoldRepetition([...history.map(h => h.state), state])){
+    gameOver = true;
+    status.textContent = 'DRAW: threefold repetition';
   }
   const canMove = hasLegalMoves(state);
   const inCheck = isInCheck(state.board, state.turn);
