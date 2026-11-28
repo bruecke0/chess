@@ -1,6 +1,6 @@
 import './style.css'
 import { getPiece } from "./engine/board";
-import { renderBoard, renderCaptured, renderMoves, renderPromotion } from "./ui/render";
+import { animateMoves, renderBoard, renderCaptured, renderMoves, renderPromotion } from "./ui/render";
 import type { GameState, Piece, PieceType, Position } from './engine/types';
 import { getLegalMoves, hasLegalMoves, isInCheck, findKing } from './engine/check';
 import { applyMove, createInitialState } from './engine/game';
@@ -26,6 +26,8 @@ let flipped = false;
 let history: { state: GameState; lastMove: { from: Position; to: Position } | null; captured: Piece[]}[] = [];
 let moves: string[] = [];
 let captured: Piece[] = [];
+
+let pendingSlides: { from: Position; to: Position }[] = [];
 
 let state = createInitialState();
 
@@ -54,7 +56,7 @@ function restart(): void{
   draw();
 }
 
-function playMove(from: Position, to: Position, promotion?: PieceType): void{
+function playMove(from: Position, to: Position, promotion?: PieceType, skipAnimation = false): void{
   console.log(moveToSan(state, from, to, promotion));
   let san = moveToSan(state, from, to, promotion);
   history.push({ state, lastMove, captured });
@@ -70,6 +72,11 @@ function playMove(from: Position, to: Position, promotion?: PieceType): void{
   }
   moves.push(san);
   lastMove = { from, to };
+  pendingSlides = skipAnimation ? [] : [{ from, to }];
+  if (!skipAnimation && mover !== null && mover.type === 'k' && Math.abs(from.col - to.col) === 2) {
+    const kingside = to.col > from.col;
+    pendingSlides.push({ from: { row: from.row, col: kingside ? 7 : 0 }, to: { row: from.row, col: kingside ? 5 : 3 } });
+  }
   const insufficientMaterial = isInsufficientMaterial(state.board);
   if (insufficientMaterial){
     status.textContent = 'DRAW: insufficient material';
@@ -118,7 +125,7 @@ function handleClick(pos: Position): void {
   draw();
 }
 
-function tryMove(from: Position, to: Position): void {
+function tryMove(from: Position, to: Position, skipAnimation = false): void {
   const legal = getLegalMoves(state, from);
   if (!legal.some(m => m.row === to.row && m.col === to.col)) return;
   const piece = getPiece(state.board, from);
@@ -127,7 +134,7 @@ function tryMove(from: Position, to: Position): void {
   if (isPromotion) {
     pendingPromotion = { from, to };
   } else {
-    playMove(from, to);
+    playMove(from, to, undefined, skipAnimation);
   }
 }
 
@@ -200,7 +207,7 @@ app.addEventListener('pointerdown', e => {
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 0);
     const to = squareAt(ev.clientX, ev.clientY);
-    if (to !== null) tryMove(from, to);
+    if (to !== null) tryMove(from, to, true);
     selected = null;
     draw();
   };
@@ -261,6 +268,8 @@ function draw(): void{
   renderCaptured(flipped ? capturedB : capturedW, captured.filter(p => p.color === 'b'));
   renderCaptured(flipped ? capturedW : capturedB, captured.filter(p => p.color === 'w'));
   renderMoves(movesE1, moves);
+  animateMoves(app, pendingSlides);
+  pendingSlides = [];
 }
 
 draw();

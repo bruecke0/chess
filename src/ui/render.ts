@@ -107,3 +107,37 @@ export function renderMoves(
         container.appendChild(line);
     }
 }
+export function animateMoves(
+    container: HTMLElement,
+    slides: { from: Position; to: Position }[],
+    duration = 200,
+): void {
+    const find = (p: Position) => container.querySelector<HTMLElement>(
+        `.square[data-row="${p.row}"][data-col="${p.col}"]`);
+    for (const { from, to } of slides) {
+        const src = find(from);
+        const dst = find(to);
+        const glyph = dst?.firstChild?.textContent;
+        if (!src || !dst || !glyph) continue;
+        const a = src.getBoundingClientRect();
+        const b = dst.getBoundingClientRect();
+        const ghost = document.createElement('div');
+        ghost.className = 'drag-ghost';
+        ghost.textContent = glyph;
+        ghost.style.width = `${b.width}px`;
+        ghost.style.height = `${b.height}px`;
+        ghost.style.transform = `translate(${b.left}px, ${b.top}px)`;
+        document.body.appendChild(ghost);
+        dst.classList.add('dragging');
+        const anim = ghost.animate([
+            { transform: `translate(${a.left}px, ${a.top}px)` },
+            { transform: `translate(${b.left}px, ${b.top}px)` },
+        ], { duration, easing: 'ease-out' });
+        const done = () => {
+            ghost.remove();
+            dst.classList.remove('dragging');
+        };
+        anim.onfinish = done;
+        anim.oncancel = done;
+    }
+}
