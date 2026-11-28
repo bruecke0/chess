@@ -14,28 +14,31 @@ export function renderBoard(
     targets: Position[],
     lastMove: { from: Position; to: Position} | null,
     checkSquare: Position | null = null,
+    flipped = false,
 ): void {
     container.innerHTML = '';
 
     const boardE1 = document.createElement('div');
     boardE1.className = 'board';
 
-    for (let row = 0; row < 8; row++){
-        for (let col = 0; col < 8; col++) {
+    for (let r = 0; r < 8; r++){
+        for (let c = 0; c < 8; c++) {
+            const row = flipped ? 7 - r : r;
+            const col = flipped ? 7 - c : c;
             const square = document.createElement('div');
             square.className = 'square';
             const piece = getPiece(board, {row, col});
             if (piece) {
                 square.textContent = SYMBOLS[piece.color][piece.type] + '\uFE0E';
             }
-            if (col === 0) {
+            if (c === 0) {
                     const rankLabel = document.createElement('span');
                     rankLabel.textContent = String(8 - row);
                     rankLabel.className = 'rank-label';
                     square.appendChild(rankLabel);
                 }
 
-            if (row === 7) {
+            if (r === 7) {
                     const fileLabel = document.createElement('span');
                     fileLabel.textContent = 'abcdefgh'[col];
                     fileLabel.className = 'file-label';

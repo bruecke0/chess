@@ -11,6 +11,7 @@ const app = document.getElementById('app')!;
 const status = document.getElementById('status')!;
 const restartBtn = document.getElementById('restart')!;
 const promotionE1 = document.getElementById('promotion')!;
+const flipBtn = document.getElementById('flip')!;
 const undoBtn = document.getElementById('undo')!;
 const movesE1 = document.getElementById('moves')!;
 const capturedW = document.getElementById('captured-w')!;
@@ -20,6 +21,7 @@ let selected: Position | null = null;
 let pendingPromotion: { from: Position; to: Position } | null = null;
 let lastMove: { from: Position; to: Position } | null = null;
 let gameOver = false;
+let flipped = false;
 let history: { state: GameState; lastMove: { from: Position; to: Position } | null; captured: Piece[]}[] = [];
 let moves: string[] = [];
 let captured: Piece[] = [];
@@ -122,6 +124,10 @@ function handleClick(pos: Position): void {
 
 restartBtn.addEventListener('click', restart);
 undoBtn.addEventListener('click', undo);
+flipBtn.addEventListener('click', () => {
+  flipped = !flipped;
+  draw();
+});
 
 function choosePromotion(type: PieceType): void{
   if (pendingPromotion === null) return;
@@ -138,7 +144,7 @@ function draw(): void{
   }
   const inCheck = isInCheck(state.board, state.turn);
   const checkSquare = inCheck ? findKing(state.board, state.turn) : null;
-  renderBoard(state.board, app, handleClick, selected, targets, lastMove, checkSquare);
+  renderBoard(state.board, app, handleClick, selected, targets, lastMove, checkSquare, flipped);
   if (!gameOver){
     status.textContent = state.turn === 'w' ? 'White to move' : 'Black to move';
     if (inCheck) status.append(" CHECK");
@@ -148,8 +154,8 @@ function draw(): void{
   } else {
     promotionE1.innerHTML = '';
   }
-  renderCaptured(capturedW, captured.filter(p => p.color === 'b'));
-  renderCaptured(capturedB, captured.filter(p => p.color === 'w'));
+  renderCaptured(flipped ? capturedB : capturedW, captured.filter(p => p.color === 'b'));
+  renderCaptured(flipped ? capturedW : capturedB, captured.filter(p => p.color === 'w'));
   renderMoves(movesE1, moves);
 }
 
