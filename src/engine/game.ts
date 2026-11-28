@@ -53,7 +53,8 @@ export function applyMove(state: GameState, from: Position, to: Position, promot
         turn: newTurn, 
         enPassant: newEnPassant, 
         castling: newCastling, 
-        halfmoveClock: newClock
+        halfmoveClock: newClock,
+        fullmoveNumber: state.turn === 'b' ? state.fullmoveNumber + 1 : state.fullmoveNumber
     }
 }
 
@@ -64,5 +65,6 @@ export function createInitialState(): GameState{
       castling: { wK: true, wQ: true, bK: true, bQ: true},
       enPassant: null,
       halfmoveClock: 0,
+      fullmoveNumber: 1,
     }; 
 }

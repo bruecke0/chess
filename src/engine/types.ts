@@ -26,4 +26,5 @@ export type GameState = {
     castling: CastlingRights; 
     enPassant: Position | null;
     halfmoveClock: number;
+    fullmoveNumber: number;
 }

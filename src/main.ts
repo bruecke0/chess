@@ -6,6 +6,7 @@ import { getLegalMoves, hasLegalMoves, isInCheck, findKing } from './engine/chec
 import { applyMove, createInitialState } from './engine/game';
 import { isInsufficientMaterial, isThreefoldRepetition } from './engine/draw';
 import { moveToSan } from './engine/notation';
+import { fromFen, toFen } from './engine/fen';
 import { isMuted, playSound, setMuted, unlockAudio } from './ui/sound';
 
 const app = document.getElementById('app')!;
@@ -17,6 +18,14 @@ const undoBtn = document.getElementById('undo')!;
 const movesE1 = document.getElementById('moves')!;
 const capturedW = document.getElementById('captured-w')!;
 const capturedB = document.getElementById('captured-b')!;
+const exportFenBtn = document.getElementById('export-fen')!;
+const importFenBtn = document.getElementById('import-fen')!;
+const fenOutput = document.getElementById('fen-output') as HTMLInputElement;
+const fenInput = document.getElementById('fen-input') as HTMLInputElement;
+const fenError = document.getElementById('fen-error')!;
+
+let startNumber = 1;
+let startsWithBlack = false;
 
 let selected: Position | null = null;
 let pendingPromotion: { from: Position; to: Position } | null = null;
@@ -44,6 +53,45 @@ function undo(): void{
   draw();
 }
 
+function importFen(fen: string): void{
+  let imported: GameState;
+  try {
+    imported = fromFen(fen);
+  } catch (err) {
+    fenError.textContent = err instanceof Error ? err.message : 'Invalid FEN';
+    return;
+  }
+  fenError.textContent = '';
+  state = imported;
+  selected = null;
+  pendingPromotion = null;
+  pendingSlides = [];
+  lastMove = null;
+  history = [];
+  moves = [];
+  captured = [];
+  startNumber = state.fullmoveNumber;
+  startsWithBlack = state.turn === 'b';
+  gameOver = false;
+  if (isInsufficientMaterial(state.board)){
+    status.textContent = 'DRAW: insufficient material';
+    gameOver = true;
+  } else if (state.halfmoveClock >= 100){
+    status.textContent = 'DRAW: 50-move rule';
+    gameOver = true;
+  } else if (!hasLegalMoves(state)){
+    if (isInCheck(state.board, state.turn)){
+      status.textContent = state.turn === 'w' ? 'CHECKMATE black won' : 'CHECKMATE white won';
+    } else {
+      status.textContent = 'STALEMATE';
+    }
+    gameOver = true;
+  }
+  fenOutput.value = '';
+  fenInput.value = '';
+  draw();
+}
+
 function restart(): void{
   state = createInitialState();
   selected = null;
@@ -53,6 +101,9 @@ function restart(): void{
   history = [];
   moves = [];
   captured = [];
+  startNumber = 1;
+  startsWithBlack = false;
+  fenError.textContent = '';
   draw();
 }
 
@@ -229,6 +280,16 @@ app.addEventListener('pointerdown', e => {
 
 restartBtn.addEventListener('click', restart);
 undoBtn.addEventListener('click', undo);
+exportFenBtn.addEventListener('click', () => {
+  const fen = toFen(state);
+  fenOutput.value = fen;
+  fenOutput.select();
+  navigator.clipboard?.writeText(fen).catch(() => {});
+});
+importFenBtn.addEventListener('click', () => importFen(fenInput.value));
+fenInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') importFen(fenInput.value);
+});
 const muteBtn = document.getElementById('mute')!;
 muteBtn.addEventListener('click', () => {
   setMuted(!isMuted());
@@ -267,7 +328,7 @@ function draw(): void{
   }
   renderCaptured(flipped ? capturedB : capturedW, captured.filter(p => p.color === 'b'));
   renderCaptured(flipped ? capturedW : capturedB, captured.filter(p => p.color === 'w'));
-  renderMoves(movesE1, moves);
+  renderMoves(movesE1, moves, startNumber, startsWithBlack);
   animateMoves(app, pendingSlides);
   pendingSlides = [];
 }

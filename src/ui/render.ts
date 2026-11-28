@@ -97,13 +97,18 @@ export function renderCaptured(
 
 export function renderMoves(
     container: HTMLElement, 
-    moves: string[]
+    moves: string[],
+    startNumber = 1,
+    startsWithBlack = false
 ): void {
     container.innerHTML = '';
-    for (let i = 0; i < moves.length; i+= 2) {
+    const list = startsWithBlack ? ['', ...moves] : moves;
+    for (let i = 0; i < list.length; i+= 2) {
         const line = document.createElement('div');
-        const number = i / 2 + 1;
-        line.textContent = `${number}. ${moves[i]} ${moves[i + 1] ?? ''}`;
+        const number = i / 2 + startNumber;
+        line.textContent = i === 0 && startsWithBlack
+            ? `${number}... ${list[1] ?? ''}`
+            : `${number}. ${list[i]} ${list[i + 1] ?? ''}`;
         container.appendChild(line);
     }
 }

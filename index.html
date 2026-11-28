@@ -3,6 +3,13 @@
 <button id="undo">Undo move</button>
 <button id="flip">Flip board</button>
 <button id="mute">Sound: on</button>
+<div id="fen-tools">
+  <button id="export-fen">Export FEN</button>
+  <input id="fen-output" type="text" readonly size="60" placeholder="Current FEN">
+  <input id="fen-input" type="text" size="60" placeholder="Paste FEN to import">
+  <button id="import-fen">Load FEN</button>
+  <span id="fen-error"></span>
+</div>
 <div id="captured-w" class="captured"></div>
 <div id="app"></div>
 <div id="captured-b" class="captured"></div>
