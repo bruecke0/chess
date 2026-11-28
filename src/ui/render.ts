@@ -13,6 +13,7 @@ export function renderBoard(
     selected: Position | null,
     targets: Position[],
     lastMove: { from: Position; to: Position} | null,
+    checkSquare: Position | null = null,
 ): void {
     container.innerHTML = '';
 
@@ -53,6 +54,9 @@ export function renderBoard(
                 (lastMove.to.row === row && lastMove.to.col === col))
             ) {
                 square.classList.add('last-move');
+            }
+            if (checkSquare && checkSquare.row === row && checkSquare.col === col) {
+                square.classList.add('in-check');
             }
             square.addEventListener('click', () => onSquareClick({ row, col }));
             const isLight = (row + col) % 2 === 0;

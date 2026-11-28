@@ -2,7 +2,7 @@ import './style.css'
 import { getPiece } from "./engine/board";
 import { renderBoard, renderMoves, renderPromotion } from "./ui/render";
 import type { GameState, PieceType, Position } from './engine/types';
-import { getLegalMoves, hasLegalMoves, isInCheck } from './engine/check';
+import { getLegalMoves, hasLegalMoves, isInCheck, findKing } from './engine/check';
 import { applyMove, createInitialState } from './engine/game';
 import { isInsufficientMaterial, isThreefoldRepetition } from './engine/draw';
 import { moveToSan } from './engine/notation';
@@ -125,10 +125,12 @@ function draw(): void{
   if (selected !== null && !gameOver){
     targets = getLegalMoves(state, selected);
   }
-  renderBoard(state.board, app, handleClick, selected, targets, lastMove);
+  const inCheck = isInCheck(state.board, state.turn);
+  const checkSquare = inCheck ? findKing(state.board, state.turn) : null;
+  renderBoard(state.board, app, handleClick, selected, targets, lastMove, checkSquare);
   if (!gameOver){
     status.textContent = state.turn === 'w' ? 'White to move' : 'Black to move';
-    if (isInCheck(state.board, state.turn)) status.append(" CHECK");
+    if (inCheck) status.append(" CHECK");
   }
   if (pendingPromotion !== null){
     renderPromotion(promotionE1, state.turn, choosePromotion);
