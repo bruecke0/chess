@@ -104,23 +104,114 @@ function handleClick(pos: Position): void {
     if (selected.row === pos.row && selected.col === pos.col) {
       selected = null;
     } else {
-      const legal = getLegalMoves(state, selected);
-      const ok = legal.some(m => m.row === pos.row && m.col === pos.col);
-      if (ok){
-        const piece = getPiece(state.board, selected);
-        const isPromotion = (
-          piece !== null && piece.type === 'p' && pos.row === (piece.color === 'w' ? 0 : 7));
-        if (isPromotion) {
-          pendingPromotion = { from: selected, to: pos };
-        } else {
-          playMove(selected, pos);
-        }
-      }
+      tryMove(selected, pos);
       selected = null;
     }
   }
   draw();
 }
+
+function tryMove(from: Position, to: Position): void {
+  const legal = getLegalMoves(state, from);
+  if (!legal.some(m => m.row === to.row && m.col === to.col)) return;
+  const piece = getPiece(state.board, from);
+  const isPromotion = (
+    piece !== null && piece.type === 'p' && to.row === (piece.color === 'w' ? 0 : 7));
+  if (isPromotion) {
+    pendingPromotion = { from, to };
+  } else {
+    playMove(from, to);
+  }
+}
+
+function squareAt(x: number, y: number): Position | null {
+  const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('.square');
+  if (!el || !app.contains(el)) return null;
+  return { row: Number(el.dataset.row), col: Number(el.dataset.col) };
+}
+
+const DRAG_THRESHOLD = 5;
+let suppressClick = false;
+
+app.addEventListener('click', e => {
+  if (suppressClick) {
+    e.stopPropagation();
+    suppressClick = false;
+  }
+}, true);
+
+app.addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button !== 0) return;
+  if (pendingPromotion !== null || gameOver) return;
+  const from = squareAt(e.clientX, e.clientY);
+  if (from === null) return;
+  const piece = getPiece(state.board, from);
+  if (piece === null || piece.color !== state.turn) return;
+
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const pointerId = e.pointerId;
+  let ghost: HTMLElement | null = null;
+
+  const moveGhost = (x: number, y: number) => {
+    if (ghost) ghost.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+  };
+
+  const cleanup = () => {
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+    document.removeEventListener('pointercancel', onCancel);
+    ghost?.remove();
+  };
+
+  const onMove = (ev: PointerEvent) => {
+    if (ev.pointerId !== pointerId) return;
+    if (ghost === null) {
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < DRAG_THRESHOLD) return;
+      selected = from;
+      draw();
+      const source = app.querySelector<HTMLElement>(
+        `.square[data-row="${from.row}"][data-col="${from.col}"]`);
+      ghost = document.createElement('div');
+      ghost.className = 'drag-ghost';
+      ghost.textContent = source?.firstChild?.textContent ?? '';
+      if (source) {
+        ghost.style.width = ghost.style.height = `${source.offsetWidth}px`;
+        source.classList.add('dragging');
+      }
+      document.body.appendChild(ghost);
+    }
+    ev.preventDefault();
+    moveGhost(ev.clientX, ev.clientY);
+  };
+
+  const onUp = (ev: PointerEvent) => {
+    if (ev.pointerId !== pointerId) return;
+    const dragged = ghost !== null;
+    cleanup();
+    if (!dragged) return;
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 0);
+    const to = squareAt(ev.clientX, ev.clientY);
+    if (to !== null) tryMove(from, to);
+    selected = null;
+    draw();
+  };
+
+  const onCancel = (ev: PointerEvent) => {
+    if (ev.pointerId !== pointerId) return;
+    const dragged = ghost !== null;
+    cleanup();
+    if (dragged) {
+      selected = null;
+      draw();
+    }
+  };
+
+  document.addEventListener('pointermove', onMove, { passive: false });
+  document.addEventListener('pointerup', onUp);
+  document.addEventListener('pointercancel', onCancel);
+});
 
 restartBtn.addEventListener('click', restart);
 undoBtn.addEventListener('click', undo);

@@ -61,6 +61,8 @@ export function renderBoard(
             if (checkSquare && checkSquare.row === row && checkSquare.col === col) {
                 square.classList.add('in-check');
             }
+            square.dataset.row = String(row);
+            square.dataset.col = String(col);
             square.addEventListener('click', () => onSquareClick({ row, col }));
             const isLight = (row + col) % 2 === 0;
             square.classList.add(isLight ? 'light' : 'dark')

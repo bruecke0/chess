@@ -47,3 +47,17 @@
 .light .rank-label, .light .file-label { color: #b58863; }
 .dark .rank-label, .dark .file-label { color: #f0d9b5; }
 .captured { min-height: 32px; font-size: 24px; text-align: center; }
+
+.square { touch-action: none; user-select: none; cursor: grab; }
+.square.dragging { color: transparent; }
+.drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 48px;
+  pointer-events: none;
+  z-index: 1000;
+}
