@@ -1,7 +1,7 @@
 import './style.css'
 import { getPiece } from "./engine/board";
-import { renderBoard, renderMoves, renderPromotion } from "./ui/render";
-import type { GameState, PieceType, Position } from './engine/types';
+import { renderBoard, renderCaptured, renderMoves, renderPromotion } from "./ui/render";
+import type { GameState, Piece, PieceType, Position } from './engine/types';
 import { getLegalMoves, hasLegalMoves, isInCheck, findKing } from './engine/check';
 import { applyMove, createInitialState } from './engine/game';
 import { isInsufficientMaterial, isThreefoldRepetition } from './engine/draw';
@@ -13,13 +13,16 @@ const restartBtn = document.getElementById('restart')!;
 const promotionE1 = document.getElementById('promotion')!;
 const undoBtn = document.getElementById('undo')!;
 const movesE1 = document.getElementById('moves')!;
+const capturedW = document.getElementById('captured-w')!;
+const capturedB = document.getElementById('captured-b')!;
 
 let selected: Position | null = null;
 let pendingPromotion: { from: Position; to: Position } | null = null;
 let lastMove: { from: Position; to: Position } | null = null;
 let gameOver = false;
-let history: { state: GameState; lastMove: { from: Position; to: Position } | null}[] = [];
+let history: { state: GameState; lastMove: { from: Position; to: Position } | null; captured: Piece[]}[] = [];
 let moves: string[] = [];
+let captured: Piece[] = [];
 
 let state = createInitialState();
 
@@ -28,6 +31,7 @@ function undo(): void{
   if (previous === undefined) return;
   state = previous.state;
   lastMove = previous.lastMove;
+  captured = previous.captured;
   selected = null;
   gameOver = false;
   pendingPromotion = null;
@@ -43,13 +47,20 @@ function restart(): void{
   lastMove = null;
   history = [];
   moves = [];
+  captured = [];
   draw();
 }
 
 function playMove(from: Position, to: Position, promotion?: PieceType): void{
   console.log(moveToSan(state, from, to, promotion));
   let san = moveToSan(state, from, to, promotion);
-  history.push({ state, lastMove});
+  history.push({ state, lastMove, captured });
+  const mover = getPiece(state.board, from);
+  let taken = getPiece(state.board, to);
+  if (taken === null && mover !== null && mover.type === 'p' && from.col !== to.col){
+    taken = getPiece(state.board, { row: from.row, col: to.col });
+  }
+  if (taken !== null) captured = [...captured, taken];
   state = applyMove(state, from, to, promotion);
   if (isInCheck(state.board, state.turn)) {
     san += hasLegalMoves(state) ? '+' : '#';
@@ -137,6 +148,8 @@ function draw(): void{
   } else {
     promotionE1.innerHTML = '';
   }
+  renderCaptured(capturedW, captured.filter(p => p.color === 'b'));
+  renderCaptured(capturedB, captured.filter(p => p.color === 'w'));
   renderMoves(movesE1, moves);
 }
 

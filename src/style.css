@@ -46,3 +46,4 @@
 
 .light .rank-label, .light .file-label { color: #b58863; }
 .dark .rank-label, .dark .file-label { color: #f0d9b5; }
+.captured { min-height: 32px; font-size: 24px; text-align: center; }

@@ -1,5 +1,5 @@
 import { getPiece } from '../engine/board';
-import type { Board, Color, PieceType, Position } from '../engine/types';
+import type { Board, Color, Piece, PieceType, Position } from '../engine/types';
 
 const SYMBOLS: Record<Color, Record<PieceType, string>> = {
     w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
@@ -81,6 +81,13 @@ export function renderPromotion(
         button.addEventListener('click', () => onChoose(type));
         container.appendChild(button);
     }
+}
+
+export function renderCaptured(
+    container: HTMLElement,
+    pieces: Piece[],
+): void {
+    container.textContent = pieces.map(p => SYMBOLS[p.color][p.type] + '\uFE0E').join('');
 }
 
 export function renderMoves(
