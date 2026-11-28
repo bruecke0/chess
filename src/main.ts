@@ -6,6 +6,7 @@ import { getLegalMoves, hasLegalMoves, isInCheck, findKing } from './engine/chec
 import { applyMove, createInitialState } from './engine/game';
 import { isInsufficientMaterial, isThreefoldRepetition } from './engine/draw';
 import { moveToSan } from './engine/notation';
+import { isMuted, playSound, setMuted, unlockAudio } from './ui/sound';
 
 const app = document.getElementById('app')!;
 const status = document.getElementById('status')!;
@@ -92,6 +93,12 @@ function playMove(from: Position, to: Position, promotion?: PieceType): void{
     status.textContent = 'STALEMATE';
     gameOver = true;
   }
+  if (gameOver) playSound('end');
+  else if (inCheck) playSound('check');
+  else if (promotion !== undefined) playSound('promote');
+  else if (mover !== null && mover.type === 'k' && Math.abs(from.col - to.col) === 2) playSound('castle');
+  else if (taken !== null) playSound('capture');
+  else playSound('move');
 }
 
 function handleClick(pos: Position): void {
@@ -215,6 +222,12 @@ app.addEventListener('pointerdown', e => {
 
 restartBtn.addEventListener('click', restart);
 undoBtn.addEventListener('click', undo);
+const muteBtn = document.getElementById('mute')!;
+muteBtn.addEventListener('click', () => {
+  setMuted(!isMuted());
+  muteBtn.textContent = isMuted() ? 'Sound: off' : 'Sound: on';
+});
+document.addEventListener('pointerdown', unlockAudio, { once: true });
 flipBtn.addEventListener('click', () => {
   flipped = !flipped;
   draw();
