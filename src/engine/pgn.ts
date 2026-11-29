@@ -160,8 +160,8 @@ export function parsePgn(text: string): PgnGame {
         moves.push(move);
         state = applyMove(state, move.from, move.to, move.promotion);
     }
-    if (moves.length === 0 && tokens.length > 0 && !RESULTS.includes(tokens[0])) {
-        throw new Error('No moves found in PGN');
+    if (moves.length === 0 && headers.FEN === undefined) {
+        throw new Error(tokens.length === 0 ? 'Paste a PGN to import' : 'No moves found in PGN');
     }
     return { headers, startState, moves, result };
 }
