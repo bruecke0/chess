@@ -36,6 +36,10 @@ let startsWithBlack = false;
 let startFen = toFen(createInitialState());
 let silent = false;
 
+const GAME_KEY = 'chess.game';
+const SETTINGS_KEY = 'chess.settings';
+type SavedMove = { from: Position; to: Position; promotion?: PieceType };
+
 let selected: Position | null = null;
 let pendingPromotion: { from: Position; to: Position } | null = null;
 let lastMove: { from: Position; to: Position } | null = null;
@@ -43,6 +47,7 @@ let gameOver = false;
 let flipped = false;
 let history: { state: GameState; lastMove: { from: Position; to: Position } | null; captured: Piece[]}[] = [];
 let moves: string[] = [];
+let moveList: SavedMove[] = [];
 let captured: Piece[] = [];
 
 let pendingSlides: { from: Position; to: Position }[] = [];
@@ -59,6 +64,7 @@ function undo(): void{
   gameOver = false;
   pendingPromotion = null;
   moves.pop();
+  moveList.pop();
   draw();
 }
 
@@ -78,6 +84,7 @@ function importFen(fen: string): void{
   lastMove = null;
   history = [];
   moves = [];
+  moveList = [];
   captured = [];
   startNumber = state.fullmoveNumber;
   startsWithBlack = state.turn === 'b';
@@ -119,13 +126,22 @@ function importPgn(text: string): void{
   }
   pgnError.textContent = '';
   fenError.textContent = '';
-  state = game.startState;
+  loadGame(game.startState, game.moves);
+  fenOutput.value = '';
+  pgnOutput.value = '';
+  pgnInput.value = '';
+  draw();
+}
+
+function loadGame(start: GameState, list: SavedMove[]): void{
+  state = start;
   selected = null;
   pendingPromotion = null;
   pendingSlides = [];
   lastMove = null;
   history = [];
   moves = [];
+  moveList = [];
   captured = [];
   startNumber = state.fullmoveNumber;
   startsWithBlack = state.turn === 'b';
@@ -133,14 +149,17 @@ function importPgn(text: string): void{
   gameOver = false;
   silent = true;
   try {
-    for (const m of game.moves){
+    for (const m of list){
       gameOver = false;
+      if (!getLegalMoves(state, m.from).some(t => t.row === m.to.row && t.col === m.to.col)){
+        throw new Error('Illegal move in saved game');
+      }
       playMove(m.from, m.to, m.promotion, true);
     }
   } finally {
     silent = false;
   }
-  if (game.moves.length === 0){
+  if (list.length === 0){
     if (!hasLegalMoves(state)){
       status.textContent = isInCheck(state.board, state.turn)
         ? (state.turn === 'w' ? 'CHECKMATE black won' : 'CHECKMATE white won')
@@ -148,10 +167,6 @@ function importPgn(text: string): void{
       gameOver = true;
     }
   }
-  fenOutput.value = '';
-  pgnOutput.value = '';
-  pgnInput.value = '';
-  draw();
 }
 
 function restart(): void{
@@ -162,6 +177,7 @@ function restart(): void{
   lastMove = null;
   history = [];
   moves = [];
+  moveList = [];
   captured = [];
   startNumber = 1;
   startsWithBlack = false;
@@ -186,6 +202,7 @@ function playMove(from: Position, to: Position, promotion?: PieceType, skipAnima
     san += hasLegalMoves(state) ? '+' : '#';
   }
   moves.push(san);
+  moveList.push({ from, to, promotion });
   lastMove = { from, to };
   pendingSlides = skipAnimation ? [] : [{ from, to }];
   if (!skipAnimation && mover !== null && mover.type === 'k' && Math.abs(from.col - to.col) === 2) {
@@ -381,7 +398,53 @@ function choosePromotion(type: PieceType): void{
   draw();
 }
 
+function saveGame(): void{
+  try {
+    localStorage.setItem(GAME_KEY, JSON.stringify({ v: 1, startFen, moves: moveList }));
+  } catch { /* storage unavailable or full */ }
+}
+
+function saveSettings(): void{
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ flipped, muted: isMuted() }));
+  } catch { /* storage unavailable or full */ }
+}
+
+function isPos(p: unknown): p is Position{
+  if (typeof p !== 'object' || p === null) return false;
+  const { row, col } = p as Position;
+  return Number.isInteger(row) && Number.isInteger(col) && row >= 0 && row < 8 && col >= 0 && col < 8;
+}
+
+function restoreSaved(): void{
+  try {
+    const settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null');
+    if (settings !== null && typeof settings === 'object'){
+      flipped = settings.flipped === true;
+      setMuted(settings.muted === true);
+    }
+  } catch { /* ignore corrupt settings */ }
+  muteBtn.textContent = isMuted() ? 'Sound: off' : 'Sound: on';
+  try {
+    const raw = localStorage.getItem(GAME_KEY);
+    if (raw === null) return;
+    const saved = JSON.parse(raw);
+    if (saved === null || typeof saved !== 'object' || saved.v !== 1
+      || typeof saved.startFen !== 'string' || !Array.isArray(saved.moves)) throw new Error('Invalid save');
+    const start = fromFen(saved.startFen);
+    for (const m of saved.moves){
+      if (m === null || typeof m !== 'object' || !isPos(m.from) || !isPos(m.to)
+        || (m.promotion !== undefined && !['q', 'r', 'b', 'n'].includes(m.promotion))) throw new Error('Invalid move');
+    }
+    loadGame(start, saved.moves);
+  } catch {
+    restart();
+  }
+}
+
 function draw(): void{
+  saveGame();
+  saveSettings();
   let targets: Position[] = [];
   if (selected !== null && !gameOver){
     targets = getLegalMoves(state, selected);
@@ -404,5 +467,5 @@ function draw(): void{
   animateMoves(app, pendingSlides);
   pendingSlides = [];
 }
-
+restoreSaved();
 draw();
