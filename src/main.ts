@@ -7,6 +7,8 @@ import { applyMove, createInitialState } from './engine/game';
 import { isInsufficientMaterial, isThreefoldRepetition } from './engine/draw';
 import { moveToSan } from './engine/notation';
 import { fromFen, toFen } from './engine/fen';
+import { exportPgn, parsePgn } from './engine/pgn';
+import type { PgnResult } from './engine/pgn';
 import { isMuted, playSound, setMuted, unlockAudio } from './ui/sound';
 
 const app = document.getElementById('app')!;
@@ -23,9 +25,16 @@ const importFenBtn = document.getElementById('import-fen')!;
 const fenOutput = document.getElementById('fen-output') as HTMLInputElement;
 const fenInput = document.getElementById('fen-input') as HTMLInputElement;
 const fenError = document.getElementById('fen-error')!;
+const exportPgnBtn = document.getElementById('export-pgn')!;
+const importPgnBtn = document.getElementById('import-pgn')!;
+const pgnOutput = document.getElementById('pgn-output') as HTMLTextAreaElement;
+const pgnInput = document.getElementById('pgn-input') as HTMLTextAreaElement;
+const pgnError = document.getElementById('pgn-error')!;
 
 let startNumber = 1;
 let startsWithBlack = false;
+let startFen = toFen(createInitialState());
+let silent = false;
 
 let selected: Position | null = null;
 let pendingPromotion: { from: Position; to: Position } | null = null;
@@ -72,6 +81,8 @@ function importFen(fen: string): void{
   captured = [];
   startNumber = state.fullmoveNumber;
   startsWithBlack = state.turn === 'b';
+  startFen = toFen(state);
+  pgnError.textContent = '';
   gameOver = false;
   if (isInsufficientMaterial(state.board)){
     status.textContent = 'DRAW: insufficient material';
@@ -92,6 +103,57 @@ function importFen(fen: string): void{
   draw();
 }
 
+function currentResult(): PgnResult{
+  if (!gameOver) return '*';
+  if (isInCheck(state.board, state.turn) && !hasLegalMoves(state)) return state.turn === 'w' ? '0-1' : '1-0';
+  return '1/2-1/2';
+}
+
+function importPgn(text: string): void{
+  let game;
+  try {
+    game = parsePgn(text);
+  } catch (err) {
+    pgnError.textContent = err instanceof Error ? err.message : 'Invalid PGN';
+    return;
+  }
+  pgnError.textContent = '';
+  fenError.textContent = '';
+  state = game.startState;
+  selected = null;
+  pendingPromotion = null;
+  pendingSlides = [];
+  lastMove = null;
+  history = [];
+  moves = [];
+  captured = [];
+  startNumber = state.fullmoveNumber;
+  startsWithBlack = state.turn === 'b';
+  startFen = toFen(state);
+  gameOver = false;
+  silent = true;
+  try {
+    for (const m of game.moves){
+      gameOver = false;
+      playMove(m.from, m.to, m.promotion, true);
+    }
+  } finally {
+    silent = false;
+  }
+  if (game.moves.length === 0){
+    if (!hasLegalMoves(state)){
+      status.textContent = isInCheck(state.board, state.turn)
+        ? (state.turn === 'w' ? 'CHECKMATE black won' : 'CHECKMATE white won')
+        : 'STALEMATE';
+      gameOver = true;
+    }
+  }
+  fenOutput.value = '';
+  pgnOutput.value = '';
+  pgnInput.value = '';
+  draw();
+}
+
 function restart(): void{
   state = createInitialState();
   selected = null;
@@ -103,7 +165,9 @@ function restart(): void{
   captured = [];
   startNumber = 1;
   startsWithBlack = false;
+  startFen = toFen(state);
   fenError.textContent = '';
+  pgnError.textContent = '';
   draw();
 }
 
@@ -151,6 +215,7 @@ function playMove(from: Position, to: Position, promotion?: PieceType, skipAnima
     status.textContent = 'STALEMATE';
     gameOver = true;
   }
+  if (silent) return;
   if (gameOver) playSound('end');
   else if (inCheck) playSound('check');
   else if (promotion !== undefined) playSound('promote');
@@ -290,6 +355,13 @@ importFenBtn.addEventListener('click', () => importFen(fenInput.value));
 fenInput.addEventListener('keydown', e => {
   if (e.key === 'Enter') importFen(fenInput.value);
 });
+exportPgnBtn.addEventListener('click', () => {
+  const pgn = exportPgn(moves, startFen, currentResult());
+  pgnOutput.value = pgn;
+  pgnOutput.select();
+  navigator.clipboard?.writeText(pgn).catch(() => {});
+});
+importPgnBtn.addEventListener('click', () => importPgn(pgnInput.value));
 const muteBtn = document.getElementById('mute')!;
 muteBtn.addEventListener('click', () => {
   setMuted(!isMuted());
