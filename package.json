@@ -7,11 +7,21 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "server": "tsx server/index.ts",
+    "typecheck:server": "tsc -p server/tsconfig.json",
+    "dev:all": "concurrently -k -n server,client \"npm:server\" \"vite --host\""
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
+    "concurrently": "^10.0.7",
+    "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "vite": "^8.3.8",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "ws": "^8.23.1"
   }
 }

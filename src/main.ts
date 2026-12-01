@@ -11,6 +11,10 @@ import { exportPgn, parsePgn } from './engine/pgn';
 import type { PgnResult } from './engine/pgn';
 import { createWorkerAgent } from './engine/agent';
 import { isMuted, playSound, setMuted, unlockAudio } from './ui/sound';
+import { OnlineClient, getToken } from './net/client';
+import type { ConnectionStatus } from './net/client';
+import { describeResult } from './net/protocol';
+import type { ClientMessage, GameResult, Players, Role, ServerMessage } from './net/protocol';
 
 const app = document.getElementById('app')!;
 const status = document.getElementById('status')!;
@@ -32,6 +36,18 @@ const pgnOutput = document.getElementById('pgn-output') as HTMLTextAreaElement;
 const pgnInput = document.getElementById('pgn-input') as HTMLTextAreaElement;
 const pgnError = document.getElementById('pgn-error')!;
 const opponentSelect = document.getElementById('opponent') as HTMLSelectElement;
+const onlineLobby = document.getElementById('online-lobby')!;
+const onlineControls = document.getElementById('online-controls')!;
+const onlineStatus = document.getElementById('online-status')!;
+const onlineCodeInput = document.getElementById('online-code') as HTMLInputElement;
+const onlineCreateBtn = document.getElementById('online-create')!;
+const onlineJoinBtn = document.getElementById('online-join')!;
+const onlineResignBtn = document.getElementById('online-resign') as HTMLButtonElement;
+const onlineDrawBtn = document.getElementById('online-draw') as HTMLButtonElement;
+const onlineAcceptBtn = document.getElementById('online-accept-draw')!;
+const onlineDeclineBtn = document.getElementById('online-decline-draw')!;
+const onlineRematchBtn = document.getElementById('online-rematch') as HTMLButtonElement;
+const onlineLeaveBtn = document.getElementById('online-leave')!;
 
 let startNumber = 1;
 let startsWithBlack = false;
@@ -60,6 +76,23 @@ const agent = createWorkerAgent();
 
 let pendingSlides: { from: Position; to: Position }[] = [];
 
+const ROOM_KEY = 'chess.onlineRoom';
+type OnlineState = {
+  client: OnlineClient;
+  conn: ConnectionStatus;
+  code: string | null;
+  role: Role | null;
+  players: Players;
+  result: GameResult | null;
+  drawOffer: 'w' | 'b' | null;
+  rematchOffer: 'w' | 'b' | null;
+  awaiting: boolean;
+  skipEcho: boolean;
+};
+// While set, the game is server-driven and nothing touches the saved single-player game.
+let online: OnlineState | null = null;
+let onlineNotice = '';
+
 let state = createInitialState();
 
 function cancelComputer(): void{
@@ -69,11 +102,15 @@ function cancelComputer(): void{
 }
 
 function humanTurn(): boolean{
+  if (online !== null){
+    if (online.conn !== 'open' || online.awaiting || online.role === null || online.role === 'spectator') return false;
+    return state.turn === online.role && online.players[online.role === 'w' ? 'b' : 'w'] !== 'empty';
+  }
   return !thinking && state.turn !== computer;
 }
 
 function scheduleComputer(): void{
-  if (computer !== state.turn || gameOver || thinking || pendingPromotion !== null) return;
+  if (online !== null || computer !== state.turn || gameOver || thinking || pendingPromotion !== null) return;
   thinking = true;
   const id = ++searchId;
   agent.chooseMove(state).then(move => {
@@ -99,7 +136,7 @@ function scheduleComputer(): void{
 }
 
 function undo(): void{
-  if (thinking) return;
+  if (thinking || online !== null) return;
   let count = 1;
   if (computer !== 'off' && history.length >= 1 && history[history.length - 1].state.turn === computer) count = 2;
   if (history.length < count) return;
@@ -119,6 +156,7 @@ function undo(): void{
 }
 
 function importFen(fen: string): void{
+  if (online !== null) return;
   let imported: GameState;
   try {
     imported = fromFen(fen);
@@ -162,12 +200,14 @@ function importFen(fen: string): void{
 }
 
 function currentResult(): PgnResult{
+  if (online?.result) return online.result.winner === null ? '1/2-1/2' : online.result.winner === 'w' ? '1-0' : '0-1';
   if (!gameOver) return '*';
   if (isInCheck(state.board, state.turn) && !hasLegalMoves(state)) return state.turn === 'w' ? '0-1' : '1-0';
   return '1/2-1/2';
 }
 
 function importPgn(text: string): void{
+  if (online !== null) return;
   let game;
   try {
     game = parsePgn(text);
@@ -222,6 +262,7 @@ function loadGame(start: GameState, list: SavedMove[]): void{
 }
 
 function restart(): void{
+  if (online !== null) return;
   cancelComputer();
   state = createInitialState();
   selected = null;
@@ -333,7 +374,19 @@ function tryMove(from: Position, to: Position, skipAnimation = false): void {
   if (isPromotion) {
     pendingPromotion = { from, to };
   } else {
-    playMove(from, to, undefined, skipAnimation);
+    commitMove(from, to, undefined, skipAnimation);
+  }
+}
+
+function commitMove(from: Position, to: Position, promotion?: PieceType, skipAnimation = false): void{
+  if (online === null){
+    playMove(from, to, promotion, skipAnimation);
+    return;
+  }
+  // the server is authoritative: the move is applied when it echoes it back
+  if (online.client.send({ type: 'move', from, to, promotion })){
+    online.awaiting = true;
+    online.skipEcho = skipAnimation;
   }
 }
 
@@ -465,19 +518,21 @@ flipBtn.addEventListener('click', () => {
 
 function choosePromotion(type: PieceType): void{
   if (pendingPromotion === null) return;
-  playMove(pendingPromotion.from, pendingPromotion.to, type);
+  commitMove(pendingPromotion.from, pendingPromotion.to, type);
   pendingPromotion = null;
   selected = null;
   draw();
 }
 
 function saveGame(): void{
+  if (online !== null) return;
   try {
     localStorage.setItem(GAME_KEY, JSON.stringify({ v: 1, startFen, moves: moveList }));
   } catch { /* storage unavailable or full */ }
 }
 
 function saveSettings(): void{
+  if (online !== null) return;
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ flipped, muted: isMuted(), computer }));
   } catch { /* storage unavailable or full */ }
@@ -543,7 +598,170 @@ function draw(): void{
   renderMoves(movesE1, moves, startNumber, startsWithBlack);
   animateMoves(app, pendingSlides);
   pendingSlides = [];
+  renderOnline();
   scheduleComputer();
 }
+
+const opponentOf = (color: 'w' | 'b'): 'w' | 'b' => color === 'w' ? 'b' : 'w';
+
+function renderOnline(): void{
+  const lockable = [restartBtn, undoBtn, importFenBtn, importPgnBtn, opponentSelect, fenInput, pgnInput] as HTMLButtonElement[];
+  for (const el of lockable) el.disabled = online !== null;
+  onlineLobby.hidden = online !== null;
+  onlineControls.hidden = online === null;
+  if (online === null){
+    onlineStatus.textContent = onlineNotice;
+    return;
+  }
+  const { role, players } = online;
+  const player = role === 'w' || role === 'b' ? role : null;
+  const parts: string[] = [];
+  if (online.conn !== 'open') parts.push(online.conn === 'connecting' ? 'Connecting to server...' : 'Connection lost - reconnecting...');
+  if (online.code !== null) parts.push(`Room ${online.code} (share this code)`);
+  if (player !== null) parts.push(`You are ${player === 'w' ? 'White' : 'Black'}`);
+  else if (role === 'spectator') parts.push('Spectating');
+  if (player !== null && online.conn === 'open'){
+    const opp = players[opponentOf(player)];
+    if (opp === 'empty') parts.push('Waiting for opponent to join...');
+    else if (opp === 'offline') parts.push('Opponent disconnected');
+    if (!gameOver && opp !== 'empty') parts.push(state.turn === player ? 'Your turn' : "Opponent's turn");
+  }
+  if (onlineNotice !== '') parts.push(onlineNotice);
+  onlineStatus.textContent = parts.join(' - ');
+  const playing = player !== null && !gameOver && online.conn === 'open' && players[opponentOf(player)] !== 'empty';
+  const offered = online.drawOffer;
+  onlineResignBtn.hidden = onlineDrawBtn.hidden = player === null;
+  onlineResignBtn.disabled = !playing;
+  onlineDrawBtn.disabled = !playing || offered === player;
+  onlineDrawBtn.textContent = offered !== null && offered === player ? 'Draw offered' : 'Offer draw';
+  const incoming = playing && offered !== null && offered !== player;
+  onlineAcceptBtn.hidden = onlineDeclineBtn.hidden = !incoming;
+  onlineRematchBtn.hidden = player === null || !gameOver;
+  onlineRematchBtn.disabled = online.conn !== 'open' || players[opponentOf(player ?? 'w')] === 'empty' || online.rematchOffer === player;
+  onlineRematchBtn.textContent = online.rematchOffer === null ? 'Rematch'
+    : online.rematchOffer === player ? 'Rematch requested' : 'Accept rematch';
+}
+
+function applyOnlineResult(result: GameResult): void{
+  if (online === null) return;
+  online.result = result;
+  online.drawOffer = null;
+  online.rematchOffer = null;
+  if (!gameOver) playSound('end');
+  gameOver = true;
+  selected = null;
+  pendingPromotion = null;
+  status.textContent = describeResult(result);
+}
+
+function onServerMessage(msg: ServerMessage): void{
+  if (online === null) return;
+  onlineNotice = '';
+  switch (msg.type){
+    case 'joined': {
+      online.code = msg.code;
+      online.role = msg.role;
+      online.players = msg.players;
+      online.drawOffer = msg.drawOffer;
+      online.rematchOffer = msg.rematchOffer;
+      online.result = null;
+      online.awaiting = false;
+      online.client.setHello({ type: 'join', code: msg.code, token: getToken() });
+      try {
+        sessionStorage.setItem(ROOM_KEY, msg.code);
+      } catch { /* storage unavailable */ }
+      try {
+        loadGame(createInitialState(), msg.moves);
+      } catch {
+        onlineNotice = 'Could not load the game from the server';
+      }
+      flipped = msg.role === 'b';
+      if (msg.result !== null) applyOnlineResult(msg.result);
+      break;
+    }
+    case 'move': {
+      const mine = msg.by === online.role;
+      online.awaiting = false;
+      selected = null;
+      pendingPromotion = null;
+      playMove(msg.move.from, msg.move.to, msg.move.promotion, mine && online.skipEcho);
+      break;
+    }
+    case 'presence': online.players = msg.players; break;
+    case 'result': applyOnlineResult(msg.result); break;
+    case 'draw-offer': online.drawOffer = msg.by; break;
+    case 'draw-declined': online.drawOffer = null; break;
+    case 'rematch-offer': online.rematchOffer = msg.by; break;
+    case 'error':
+      online.awaiting = false;
+      if (online.code === null || msg.message === 'Room not found' || msg.message.includes('taken over')){
+        leaveOnline(msg.message);
+        return;
+      }
+      onlineNotice = msg.message;
+      break;
+  }
+  draw();
+}
+
+function startOnline(hello: ClientMessage): void{
+  if (online !== null) return;
+  cancelComputer();
+  onlineNotice = '';
+  online = {
+    client: new OnlineClient(hello, onServerMessage, conn => {
+      if (online === null) return;
+      online.conn = conn;
+      draw();
+    }),
+    conn: 'connecting', code: null, role: null, players: { w: 'empty', b: 'empty' },
+    result: null, drawOffer: null, rematchOffer: null, awaiting: false, skipEcho: false,
+  };
+  loadGame(createInitialState(), []);
+  flipped = false;
+  draw();
+}
+
+function leaveOnline(notice = ''): void{
+  if (online === null) return;
+  online.client.close();
+  online = null;
+  try {
+    sessionStorage.removeItem(ROOM_KEY);
+  } catch { /* storage unavailable */ }
+  if (localStorage.getItem(GAME_KEY) === null) restart();
+  else restoreSaved();
+  onlineNotice = notice;
+  draw();
+}
+
+onlineCreateBtn.addEventListener('click', () => startOnline({ type: 'create', token: getToken() }));
+function joinFromInput(): void{
+  const code = onlineCodeInput.value.trim().toUpperCase();
+  if (code === '') {
+    onlineNotice = 'Enter a room code to join';
+    renderOnline();
+    return;
+  }
+  startOnline({ type: 'join', code, token: getToken() });
+}
+onlineJoinBtn.addEventListener('click', joinFromInput);
+onlineCodeInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') joinFromInput();
+});
+onlineLeaveBtn.addEventListener('click', () => leaveOnline());
+const sendOnline = (msg: ClientMessage) => () => { online?.client.send(msg); };
+onlineResignBtn.addEventListener('click', () => {
+  if (confirm('Resign this game?')) online?.client.send({ type: 'resign' });
+});
+onlineDrawBtn.addEventListener('click', sendOnline({ type: 'draw-offer' }));
+onlineAcceptBtn.addEventListener('click', sendOnline({ type: 'draw-accept' }));
+onlineDeclineBtn.addEventListener('click', sendOnline({ type: 'draw-decline' }));
+onlineRematchBtn.addEventListener('click', sendOnline({ type: 'rematch' }));
+
 restoreSaved();
 draw();
+try {
+  const lastRoom = sessionStorage.getItem(ROOM_KEY);
+  if (lastRoom) startOnline({ type: 'join', code: lastRoom, token: getToken() });
+} catch { /* storage unavailable */ }

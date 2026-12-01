@@ -4,6 +4,23 @@
 <button id="flip">Flip board</button>
 <button id="mute">Sound: on</button>
 <label>Play vs computer: <select id="opponent"><option value="off">Off</option><option value="b">Computer plays Black</option><option value="w">Computer plays White</option></select></label>
+<div id="online-tools">
+  Online:
+  <span id="online-lobby">
+    <button id="online-create">Create room</button>
+    <input id="online-code" type="text" maxlength="8" size="8" placeholder="Room code" autocomplete="off">
+    <button id="online-join">Join</button>
+  </span>
+  <span id="online-controls" hidden>
+    <button id="online-resign">Resign</button>
+    <button id="online-draw">Offer draw</button>
+    <button id="online-accept-draw" hidden>Accept draw</button>
+    <button id="online-decline-draw" hidden>Decline draw</button>
+    <button id="online-rematch" hidden>Rematch</button>
+    <button id="online-leave">Leave room</button>
+  </span>
+  <span id="online-status"></span>
+</div>
 <div id="fen-tools">
   <button id="export-fen">Export FEN</button>
   <input id="fen-output" type="text" readonly size="60" placeholder="Current FEN">
