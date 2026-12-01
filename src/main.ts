@@ -600,6 +600,7 @@ function draw(): void{
   animateMoves(app, pendingSlides);
   pendingSlides = [];
   renderOnline();
+  updateGameOver();
   scheduleComputer();
 }
 
@@ -760,7 +761,41 @@ onlineAcceptBtn.addEventListener('click', sendOnline({ type: 'draw-accept' }));
 onlineDeclineBtn.addEventListener('click', sendOnline({ type: 'draw-decline' }));
 onlineRematchBtn.addEventListener('click', sendOnline({ type: 'rematch' }));
 
-restoreSaved();
+const gameOverEl = document.getElementById('gameover')!;
+let gameOverDismissed = '';
+function updateGameOver(): void {
+  const text = status.textContent ?? '';
+  const mate = /^CHECKMATE (white|black) won/.exec(text);
+  const drawn = /^(DRAW|STALEMATE)/.test(text);
+  if (!gameOver || (!mate && !drawn)) {
+    gameOverDismissed = '';
+    gameOverEl.hidden = true;
+    return;
+  }
+  const key = `${text}|${moves.length}`;
+  if (gameOverDismissed === key) return;
+  document.getElementById('gameover-title')!.textContent = 'GAME OVER';
+  document.getElementById('gameover-result')!.textContent = mate
+    ? `${mate[1] === 'white' ? 'White' : 'Black'} wins by checkmate`
+    : text.startsWith('STALEMATE') ? 'Draw by stalemate' : `Draw (${text.replace(/^DRAW:\s*/, '')})`;
+  const newBtn = document.getElementById('gameover-new') as HTMLButtonElement;
+  newBtn.hidden = online !== null;
+  gameOverEl.hidden = false;
+}
+function dismissGameOver(): void {
+  gameOverDismissed = `${status.textContent ?? ''}|${moves.length}`;
+  gameOverEl.hidden = true;
+}
+document.getElementById('gameover-close')!.addEventListener('click', dismissGameOver);
+document.getElementById('gameover-new')!.addEventListener('click', () => {
+  gameOverEl.hidden = true;
+  restart();
+});
+gameOverEl.addEventListener('click', (e) => { if (e.target === gameOverEl) dismissGameOver(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !gameOverEl.hidden) dismissGameOver();
+});
+restoreSaved();
 draw();
 try {
   const lastRoom = sessionStorage.getItem(ROOM_KEY);

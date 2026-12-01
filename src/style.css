@@ -389,3 +389,38 @@ body { box-sizing: border-box; height: 100vh; min-height: 0; overflow: hidden; }
   #moves { order: 2; max-height: 200px; }
   .cog { top: 8px; right: 8px; }
 }
+/* Game over overlay */
+#gameover {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 5, 18, 0.7);
+  animation: go-fade 0.35s ease both;
+}
+#gameover[hidden] { display: none; }
+#gameover-card {
+  position: relative;
+  min-width: min(340px, 86vw);
+  padding: 30px 40px 28px;
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--purple);
+  border-radius: 20px;
+  box-shadow: 0 0 40px rgba(153, 102, 204, 0.35), 0 0 22px var(--neon-faint), 0 16px 50px rgba(0, 0, 0, 0.7);
+  animation: go-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+#gameover-title {
+  margin: 0 0 8px;
+  font-size: 2.2rem;
+  letter-spacing: 0.08em;
+  color: var(--neon);
+  text-shadow: 0 0 14px var(--neon-soft), 0 0 30px var(--neon-faint);
+}
+#gameover-result { margin: 0 0 20px; font-size: 1.3rem; color: var(--ink); }
+#gameover-close { position: absolute; top: 10px; right: 10px; width: 34px; height: 34px; padding: 0; font-size: 20px; line-height: 1; border-radius: 50%; }
+@keyframes go-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes go-pop { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { #gameover, #gameover-card { animation: none; } }
