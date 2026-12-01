@@ -1,0 +1,17 @@
+import { findBestMove } from './ai';
+import type { AiMove } from './ai';
+import type { GameState } from './types';
+
+export type WorkerRequest = { id: number; state: GameState };
+export type WorkerResponse = { id: number; move: AiMove | null } | { id: number; error: string };
+
+self.onmessage = (event: MessageEvent<WorkerRequest>) => {
+    const { id, state } = event.data;
+    try {
+        const response: WorkerResponse = { id, move: findBestMove(state) };
+        self.postMessage(response);
+    } catch (err) {
+        const response: WorkerResponse = { id, error: err instanceof Error ? err.message : String(err) };
+        self.postMessage(response);
+    }
+};

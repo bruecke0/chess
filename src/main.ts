@@ -9,7 +9,7 @@ import { moveToSan } from './engine/notation';
 import { fromFen, toFen } from './engine/fen';
 import { exportPgn, parsePgn } from './engine/pgn';
 import type { PgnResult } from './engine/pgn';
-import { findBestMove } from './engine/ai';
+import { createWorkerAgent } from './engine/agent';
 import { isMuted, playSound, setMuted, unlockAudio } from './ui/sound';
 
 const app = document.getElementById('app')!;
@@ -56,6 +56,7 @@ type Opponent = 'off' | 'w' | 'b';
 let computer: Opponent = 'off';
 let thinking = false;
 let searchId = 0;
+const agent = createWorkerAgent();
 
 let pendingSlides: { from: Position; to: Position }[] = [];
 
@@ -64,6 +65,7 @@ let state = createInitialState();
 function cancelComputer(): void{
   searchId++;
   thinking = false;
+  agent.cancel();
 }
 
 function humanTurn(): boolean{
@@ -74,22 +76,26 @@ function scheduleComputer(): void{
   if (computer !== state.turn || gameOver || thinking || pendingPromotion !== null) return;
   thinking = true;
   const id = ++searchId;
-  setTimeout(() => {
+  agent.chooseMove(state).then(move => {
     if (id !== searchId) return;
+    thinking = false;
     let failed: string | null = null;
     try {
-      const move = findBestMove(state);
-      thinking = false;
       if (move !== null) playMove(move.from, move.to, move.promotion);
       else failed = 'Computer found no move';
     } catch (err) {
       console.error(err);
       failed = 'Computer move failed';
     }
-    thinking = false;
     draw();
     if (failed !== null) status.textContent = failed + ' - make a move or change opponent';
-  }, 50);
+  }, err => {
+    if (id !== searchId) return;
+    console.error(err);
+    thinking = false;
+    draw();
+    status.textContent = 'Computer move failed - make a move or change opponent';
+  });
 }
 
 function undo(): void{

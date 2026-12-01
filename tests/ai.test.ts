@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { findBestMove, MATE_SCORE, searchRoot } from '../src/engine/ai';
+import { fromFen } from '../src/engine/fen';
+import { getLegalMoves } from '../src/engine/check';
+import { getPiece } from '../src/engine/board';
+
+const FENS = [
+    'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 2 3',
+    'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1',
+    '8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1',
+    '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1',
+    '7k/5Q2/6K1/8/8/8/8/8 w - - 0 1',
+    '4k3/P7/8/8/8/8/8/4K3 w - - 0 1',
+];
+
+describe('alpha-beta search', () => {
+    it('matches plain minimax scores', () => {
+        for (const fen of FENS){
+            const state = fromFen(fen);
+            const plain = searchRoot(state, 2, false)!;
+            const pruned = searchRoot(state, 2, true)!;
+            expect(pruned.score, fen).toBe(plain.score);
+        }
+    });
+
+    it('matches plain minimax at depth 3 on a quiet position', () => {
+        const state = fromFen(FENS[1]);
+        expect(searchRoot(state, 3, true)!.score).toBe(searchRoot(state, 3, false)!.score);
+    });
+
+    it('finds mate in one', () => {
+        expect(searchRoot(fromFen(FENS[5]), 2)!.score).toBeGreaterThan(MATE_SCORE - 10);
+    });
+
+    it('returns a legal move and respects the time limit', () => {
+        const state = fromFen(FENS[2]);
+        const start = Date.now();
+        const move = findBestMove(state, { depth: 8, timeLimitMs: 300 })!;
+        expect(Date.now() - start).toBeLessThan(1500);
+        expect(getPiece(state.board, move.from)).not.toBeNull();
+        expect(getLegalMoves(state, move.from).some(t => t.row === move.to.row && t.col === move.to.col)).toBe(true);
+    });
+});

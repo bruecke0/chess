@@ -7,7 +7,8 @@ import type { GameState, PieceType, Position } from "./types";
 export type AiMove = { from: Position; to: Position; promotion?: PieceType };
 
 export const MATE_SCORE = 100000;
-export const DEFAULT_DEPTH = 2;
+export const DEFAULT_DEPTH = 4;
+export const DEFAULT_TIME_LIMIT_MS = 1500;
 
 const PIECE_VALUES: Record<PieceType, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
 
@@ -105,9 +106,40 @@ function allMoves(state: GameState): AiMove[]{
     return result;
 }
 
-// White's score for a position, `ply` moves from the root. Plain minimax;
-// alpha-beta can be added by threading alpha/beta through this function.
-function search(state: GameState, depth: number, ply: number): number{
+// Captures and promotions first, most valuable victim / least valuable attacker (MVV-LVA).
+function orderScore(state: GameState, move: AiMove): number{
+    const piece = getPiece(state.board, move.from)!;
+    const target = getPiece(state.board, move.to);
+    let score = 0;
+    if (target !== null) score += 10 * PIECE_VALUES[target.type] - PIECE_VALUES[piece.type];
+    else if (piece.type === 'p' && move.from.col !== move.to.col) score += 10 * PIECE_VALUES.p - PIECE_VALUES.p;
+    if (move.promotion) score += PIECE_VALUES[move.promotion];
+    return score;
+}
+
+function orderedMoves(state: GameState, first: AiMove | null = null): AiMove[]{
+    const scored = allMoves(state).map(move => ({ move, score: orderScore(state, move) }));
+    if (first !== null){
+        const hit = scored.find(s => s.move.from.row === first.from.row && s.move.from.col === first.from.col
+            && s.move.to.row === first.to.row && s.move.to.col === first.to.col);
+        if (hit) hit.score = Infinity;
+    }
+    return scored.sort((a, b) => b.score - a.score).map(s => s.move);
+}
+
+class SearchTimeout extends Error{}
+
+type Limits = { pruning: boolean; deadline: number };
+const NO_DEADLINE = Infinity;
+let nodeCount = 0;
+
+function checkTime(deadline: number): void{
+    if (deadline !== NO_DEADLINE && (++nodeCount & 255) === 0 && Date.now() > deadline) throw new SearchTimeout();
+}
+
+// White's score for a position, `ply` moves from the root. With pruning off this is plain minimax.
+function search(state: GameState, depth: number, ply: number, alpha: number, beta: number, limits: Limits): number{
+    checkTime(limits.deadline);
     if (isInsufficientMaterial(state.board) || state.halfmoveClock >= 100) return 0;
     if (!hasLegalMoves(state)){
         if (!isInCheck(state.board, state.turn)) return 0;
@@ -116,23 +148,66 @@ function search(state: GameState, depth: number, ply: number): number{
     if (depth === 0) return evaluate(state);
     const maximizing = state.turn === 'w';
     let best = maximizing ? -Infinity : Infinity;
-    for (const move of allMoves(state)){
-        const score = search(applyMove(state, move.from, move.to, move.promotion), depth - 1, ply + 1);
-        if (maximizing ? score > best : score < best) best = score;
+    for (const move of limits.pruning ? orderedMoves(state) : allMoves(state)){
+        const score = search(applyMove(state, move.from, move.to, move.promotion), depth - 1, ply + 1, alpha, beta, limits);
+        if (maximizing){
+            if (score > best) best = score;
+            if (best > alpha) alpha = best;
+        } else {
+            if (score < best) best = score;
+            if (best < beta) beta = best;
+        }
+        if (limits.pruning && alpha >= beta) break;
     }
     return best;
 }
 
-export function findBestMove(state: GameState, depth: number = DEFAULT_DEPTH): AiMove | null{
+export type SearchResult = { move: AiMove; score: number };
+
+// Searches every root move to a fixed depth. Scores are white-perspective.
+export function searchRoot(state: GameState, depth: number, pruning: boolean = true, deadline: number = NO_DEADLINE, first: AiMove | null = null): SearchResult | null{
     const maximizing = state.turn === 'w';
-    let bestMove: AiMove | null = null;
-    let bestScore = maximizing ? -Infinity : Infinity;
-    for (const move of allMoves(state)){
-        const score = search(applyMove(state, move.from, move.to, move.promotion), Math.max(depth, 1) - 1, 1);
-        if (maximizing ? score > bestScore : score < bestScore){
-            bestScore = score;
-            bestMove = move;
+    const limits: Limits = { pruning, deadline };
+    let best: SearchResult | null = null;
+    let alpha = -Infinity;
+    let beta = Infinity;
+    for (const move of pruning ? orderedMoves(state, first) : allMoves(state)){
+        const score = search(applyMove(state, move.from, move.to, move.promotion), Math.max(depth, 1) - 1, 1, alpha, beta, limits);
+        if (best === null || (maximizing ? score > best.score : score < best.score)){
+            best = { move, score };
+            if (pruning){
+                if (maximizing) alpha = score;
+                else beta = score;
+            }
         }
     }
-    return bestMove;
+    return best;
+}
+
+export type SearchOptions = { depth?: number; timeLimitMs?: number };
+
+// Anything that can pick a move for the side to move; swap in another engine here.
+export interface MoveAgent{
+    chooseMove(state: GameState): Promise<AiMove | null>;
+    cancel(): void;
+}
+
+// Iterative deepening: depth 1 always completes, deeper rounds are dropped if the time limit hits.
+export function findBestMove(state: GameState, options: SearchOptions = {}): AiMove | null{
+    const maxDepth = options.depth ?? DEFAULT_DEPTH;
+    const deadline = Date.now() + (options.timeLimitMs ?? DEFAULT_TIME_LIMIT_MS);
+    let best: SearchResult | null = null;
+    for (let depth = 1; depth <= maxDepth; depth++){
+        try {
+            const result = searchRoot(state, depth, true, depth === 1 ? NO_DEADLINE : deadline, best?.move ?? null);
+            if (result === null) break;
+            best = result;
+            if (Math.abs(result.score) >= MATE_SCORE - 100) break;
+        } catch (err) {
+            if (err instanceof SearchTimeout) break;
+            throw err;
+        }
+        if (Date.now() > deadline) break;
+    }
+    return best === null ? null : best.move;
 }
