@@ -9,6 +9,7 @@ import { moveToSan } from './engine/notation';
 import { fromFen, toFen } from './engine/fen';
 import { exportPgn, parsePgn } from './engine/pgn';
 import type { PgnResult } from './engine/pgn';
+import { findBestMove } from './engine/ai';
 import { isMuted, playSound, setMuted, unlockAudio } from './ui/sound';
 
 const app = document.getElementById('app')!;
@@ -30,6 +31,7 @@ const importPgnBtn = document.getElementById('import-pgn')!;
 const pgnOutput = document.getElementById('pgn-output') as HTMLTextAreaElement;
 const pgnInput = document.getElementById('pgn-input') as HTMLTextAreaElement;
 const pgnError = document.getElementById('pgn-error')!;
+const opponentSelect = document.getElementById('opponent') as HTMLSelectElement;
 
 let startNumber = 1;
 let startsWithBlack = false;
@@ -50,21 +52,54 @@ let moves: string[] = [];
 let moveList: SavedMove[] = [];
 let captured: Piece[] = [];
 
+type Opponent = 'off' | 'w' | 'b';
+let computer: Opponent = 'off';
+let thinking = false;
+let searchId = 0;
+
 let pendingSlides: { from: Position; to: Position }[] = [];
 
 let state = createInitialState();
 
+function cancelComputer(): void{
+  searchId++;
+  thinking = false;
+}
+
+function humanTurn(): boolean{
+  return !thinking && state.turn !== computer;
+}
+
+function scheduleComputer(): void{
+  if (computer !== state.turn || gameOver || thinking || pendingPromotion !== null) return;
+  thinking = true;
+  const id = ++searchId;
+  setTimeout(() => {
+    if (id !== searchId) return;
+    const move = findBestMove(state);
+    thinking = false;
+    if (move !== null) playMove(move.from, move.to, move.promotion);
+    draw();
+  }, 50);
+}
+
 function undo(): void{
-  const previous = history.pop();
-  if (previous === undefined) return;
+  if (thinking) return;
+  let count = 1;
+  if (computer !== 'off' && history.length >= 1 && history[history.length - 1].state.turn === computer) count = 2;
+  if (history.length < count) return;
+  let previous = history[history.length - 1];
+  for (let i = 0; i < count; i++){
+    previous = history.pop()!;
+    moves.pop();
+    moveList.pop();
+  }
   state = previous.state;
   lastMove = previous.lastMove;
   captured = previous.captured;
   selected = null;
   gameOver = false;
   pendingPromotion = null;
-  moves.pop();
-  moveList.pop();
   draw();
 }
 
@@ -77,6 +112,7 @@ function importFen(fen: string): void{
     return;
   }
   fenError.textContent = '';
+  cancelComputer();
   state = imported;
   selected = null;
   pendingPromotion = null;
@@ -134,6 +170,7 @@ function importPgn(text: string): void{
 }
 
 function loadGame(start: GameState, list: SavedMove[]): void{
+  cancelComputer();
   state = start;
   selected = null;
   pendingPromotion = null;
@@ -170,6 +207,7 @@ function loadGame(start: GameState, list: SavedMove[]): void{
 }
 
 function restart(): void{
+  cancelComputer();
   state = createInitialState();
   selected = null;
   gameOver = false;
@@ -243,7 +281,7 @@ function playMove(from: Position, to: Position, promotion?: PieceType, skipAnima
 
 function handleClick(pos: Position): void {
   if (pendingPromotion !== null) return;
-  if (gameOver) return;
+  if (gameOver || !humanTurn()) return;
   if (selected === null) {
     const piece = getPiece(state.board, pos);
     if (piece !== null && piece.color === state.turn) selected = pos;
@@ -289,7 +327,7 @@ app.addEventListener('click', e => {
 
 app.addEventListener('pointerdown', e => {
   if (!e.isPrimary || e.button !== 0) return;
-  if (pendingPromotion !== null || gameOver) return;
+  if (pendingPromotion !== null || gameOver || !humanTurn()) return;
   const from = squareAt(e.clientX, e.clientY);
   if (from === null) return;
   const piece = getPiece(state.board, from);
@@ -385,6 +423,13 @@ muteBtn.addEventListener('click', () => {
   muteBtn.textContent = isMuted() ? 'Sound: off' : 'Sound: on';
 });
 document.addEventListener('pointerdown', unlockAudio, { once: true });
+opponentSelect.addEventListener('change', () => {
+  cancelComputer();
+  computer = opponentSelect.value as Opponent;
+  if (computer !== 'off') flipped = computer === 'w';
+  selected = null;
+  draw();
+});
 flipBtn.addEventListener('click', () => {
   flipped = !flipped;
   draw();
@@ -406,7 +451,7 @@ function saveGame(): void{
 
 function saveSettings(): void{
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ flipped, muted: isMuted() }));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ flipped, muted: isMuted(), computer }));
   } catch { /* storage unavailable or full */ }
 }
 
@@ -421,10 +466,12 @@ function restoreSaved(): void{
     const settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null');
     if (settings !== null && typeof settings === 'object'){
       flipped = settings.flipped === true;
+      computer = settings.computer === 'w' || settings.computer === 'b' ? settings.computer : 'off';
       setMuted(settings.muted === true);
     }
   } catch { /* ignore corrupt settings */ }
   muteBtn.textContent = isMuted() ? 'Sound: off' : 'Sound: on';
+  opponentSelect.value = computer;
   try {
     const raw = localStorage.getItem(GAME_KEY);
     if (raw === null) return;
@@ -455,6 +502,7 @@ function draw(): void{
   if (!gameOver){
     status.textContent = state.turn === 'w' ? 'White to move' : 'Black to move';
     if (inCheck) status.append(" CHECK");
+    if (thinking) status.append(" - computer thinking...");
   }
   if (pendingPromotion !== null){
     renderPromotion(promotionE1, state.turn, choosePromotion);
@@ -466,6 +514,7 @@ function draw(): void{
   renderMoves(movesE1, moves, startNumber, startsWithBlack);
   animateMoves(app, pendingSlides);
   pendingSlides = [];
+  scheduleComputer();
 }
 restoreSaved();
 draw();
