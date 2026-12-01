@@ -28,6 +28,7 @@
   <section class="settings-section">
     <h3>Online</h3>
     <div id="online-lobby">
+      <label>Clock: <select id="online-clock"><option value="none">No clock</option><option value="bullet">Bullet 1+0</option><option value="blitz">Blitz 3+2</option><option value="rapid">Rapid 10+0</option></select></label>
       <button id="online-create">Create room</button>
       <input id="online-code" type="text" maxlength="8" size="8" placeholder="Room code" autocomplete="off">
       <button id="online-join">Join</button>
@@ -55,10 +56,12 @@
   </section>
 </aside>
 <main id="stage">
+<div id="clock-top" class="clock" hidden></div>
 <div id="captured-w" class="captured"></div>
 <div id="app"></div>
 <div id="captured-b" class="captured"></div>
 <div id="promotion"></div>
+<div id="clock-bottom" class="clock" hidden></div>
 </main>
 <div id="moves"></div>
 </div>

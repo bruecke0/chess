@@ -1,4 +1,6 @@
 import type { Color, PieceType, Position } from '../engine/types';
+import { isTimeControlId } from './clock';
+import type { ClockSync, TimeControlId } from './clock';
 
 export type MovePayload = { from: Position; to: Position; promotion?: PieceType };
 
@@ -7,13 +9,13 @@ export type Players = { w: SeatStatus; b: SeatStatus };
 
 export type ResultReason =
   | 'checkmate' | 'stalemate' | 'insufficient material' | '50-move rule' | 'threefold repetition'
-  | 'resignation' | 'agreement';
+  | 'resignation' | 'agreement' | 'time';
 
 // winner is null for a draw
 export type GameResult = { winner: Color | null; reason: ResultReason };
 
 export type ClientMessage =
-  | { type: 'create'; token: string }
+  | { type: 'create'; token: string; timeControl?: TimeControlId }
   | { type: 'join'; code: string; token: string }
   | { type: 'move'; from: Position; to: Position; promotion?: PieceType }
   | { type: 'resign' }
@@ -28,10 +30,10 @@ export type Role = Color | 'spectator';
 export type ServerMessage =
   // full snapshot, sent on create/join/reconnect and when a rematch starts
   | { type: 'joined'; code: string; role: Role; moves: MovePayload[]; result: GameResult | null;
-      players: Players; drawOffer: Color | null; rematchOffer: Color | null }
-  | { type: 'move'; move: MovePayload; by: Color }
+      players: Players; drawOffer: Color | null; rematchOffer: Color | null; clock?: ClockSync }
+  | { type: 'move'; move: MovePayload; by: Color; clock?: ClockSync }
   | { type: 'presence'; players: Players }
-  | { type: 'result'; result: GameResult }
+  | { type: 'result'; result: GameResult; clock?: ClockSync }
   | { type: 'draw-offer'; by: Color }
   | { type: 'draw-declined' }
   | { type: 'rematch-offer'; by: Color }
@@ -56,8 +58,10 @@ export function parseClientMessage(raw: string): ClientMessage | null{
   const m = data as Record<string, unknown>;
   switch (m.type){
     case 'create':
-      return typeof m.token === 'string' && m.token.length > 0 && m.token.length <= 100
-        ? { type: 'create', token: m.token } : null;
+      if (typeof m.token !== 'string' || m.token.length === 0 || m.token.length > 100) return null;
+      if (m.timeControl !== undefined && !isTimeControlId(m.timeControl)) return null;
+      return m.timeControl === undefined
+        ? { type: 'create', token: m.token } : { type: 'create', token: m.token, timeControl: m.timeControl };
     case 'join':
       return typeof m.code === 'string' && m.code.length <= 20
         && typeof m.token === 'string' && m.token.length > 0 && m.token.length <= 100
@@ -77,5 +81,6 @@ export function describeResult(result: GameResult): string{
   if (result.winner === null) return `DRAW: ${result.reason}`;
   const winner = result.winner === 'w' ? 'white' : 'black';
   if (result.reason === 'checkmate') return `CHECKMATE ${winner} won`;
+  if (result.reason === 'time') return `${winner} won on time`;
   return `${winner} won by ${result.reason}`;
 }

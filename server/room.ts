@@ -3,6 +3,8 @@ import { getLegalMoves, hasLegalMoves, isInCheck } from '../src/engine/check';
 import { isInsufficientMaterial, isThreefoldRepetition } from '../src/engine/draw';
 import { applyMove, createInitialState } from '../src/engine/game';
 import type { Color, GameState } from '../src/engine/types';
+import { applyClockMove, createClock, flaggedSide, stopClock, toSync } from '../src/net/clock';
+import type { ClockState, TimeControlId } from '../src/net/clock';
 import type { ClientMessage, GameResult, MovePayload, Players, Role, SeatStatus, ServerMessage } from '../src/net/protocol';
 
 // Transport-agnostic: the socket layer wraps each WebSocket in a Connection.
@@ -52,12 +54,16 @@ class Room {
   result: GameResult | null = null;
   drawOffer: Color | null = null;
   rematchOffer: Color | null = null;
+  clock: ClockState | null;
   emptySince: number | null;
   readonly code: string;
+  readonly control: TimeControlId | null;
 
-  constructor(code: string, now: number){
+  constructor(code: string, now: number, control: TimeControlId | null){
     this.code = code;
     this.emptySince = now;
+    this.control = control;
+    this.clock = control === null ? null : createClock(control);
   }
 
   get state(): GameState{
@@ -81,10 +87,11 @@ class Room {
     for (const conn of this.connections()) conn.send(msg);
   }
 
-  snapshot(role: Role): ServerMessage{
+  snapshot(role: Role, now: number): ServerMessage{
     return {
       type: 'joined', code: this.code, role, moves: this.moves, result: this.result,
       players: this.players(), drawOffer: this.drawOffer, rematchOffer: this.rematchOffer,
+      ...(this.clock === null ? {} : { clock: toSync(this.clock, now) }),
     };
   }
 
@@ -116,7 +123,7 @@ export class RoomManager {
 
   handle(conn: Connection, msg: ClientMessage): void{
     switch (msg.type){
-      case 'create': return this.create(conn, msg.token);
+      case 'create': return this.create(conn, msg.token, msg.timeControl ?? null);
       case 'join': return this.join(conn, msg.code, msg.token);
       case 'leave': return this.leave(conn, true);
     }
@@ -164,9 +171,9 @@ export class RoomManager {
     throw new Error('Could not allocate a room code');
   }
 
-  private create(conn: Connection, token: string): void{
+  private create(conn: Connection, token: string, control: TimeControlId | null): void{
     this.leave(conn, false);
-    const room = new Room(this.newCode(), this.now());
+    const room = new Room(this.newCode(), this.now(), control);
     this.rooms.set(room.code, room);
     this.seat(conn, room, 'w', token);
   }
@@ -193,14 +200,14 @@ export class RoomManager {
     room.spectators.add(conn);
     room.emptySince = null;
     this.sessions.set(conn, { room, role: 'spectator' });
-    conn.send(room.snapshot('spectator'));
+    conn.send(room.snapshot('spectator', this.now()));
   }
 
   private seat(conn: Connection, room: Room, color: Color, token: string): void{
     room.seats[color] = { token, conn };
     room.emptySince = null;
     this.sessions.set(conn, { room, role: color });
-    conn.send(room.snapshot(color));
+    conn.send(room.snapshot(color, this.now()));
     this.announcePresence(room, conn);
   }
 
@@ -237,7 +244,22 @@ export class RoomManager {
     }
   }
 
+  // Ends the game on time if the running clock has expired. Returns true if it did.
+  private checkFlag(room: Room): boolean{
+    if (room.clock === null || room.result !== null) return false;
+    const flagged = flaggedSide(room.clock, this.now());
+    if (flagged === null) return false;
+    this.finish(room, { winner: other(flagged), reason: 'time' });
+    return true;
+  }
+
+  // Called periodically so a flag falls even when nobody sends a message.
+  tick(): void{
+    for (const room of this.rooms.values()) this.checkFlag(room);
+  }
+
   private inProgress(conn: Connection, room: Room): boolean{
+    this.checkFlag(room);
     if (room.result !== null){
       this.error(conn, 'The game is over');
       return false;
@@ -253,7 +275,8 @@ export class RoomManager {
     room.result = result;
     room.drawOffer = null;
     room.rematchOffer = null;
-    room.broadcast({ type: 'result', result });
+    if (room.clock !== null) room.clock = stopClock(room.clock, this.now());
+    room.broadcast({ type: 'result', result, ...(room.clock === null ? {} : { clock: toSync(room.clock, this.now()) }) });
   }
 
   private move(conn: Connection, room: Room, color: Color, msg: Extract<ClientMessage, { type: 'move' }>): void{
@@ -274,7 +297,8 @@ export class RoomManager {
       room.drawOffer = null;
       room.broadcast({ type: 'draw-declined' });
     }
-    room.broadcast({ type: 'move', move, by: color });
+    if (room.clock !== null) room.clock = applyClockMove(room.clock, color, this.now());
+    room.broadcast({ type: 'move', move, by: color, ...(room.clock === null ? {} : { clock: toSync(room.clock, this.now()) }) });
     const result = evaluatePosition(room.states);
     if (result !== null) this.finish(room, result);
   }
@@ -315,6 +339,7 @@ export class RoomManager {
     [room.seats.w, room.seats.b] = [room.seats.b, room.seats.w];
     room.states = [createInitialState()];
     room.moves = [];
+    room.clock = room.control === null ? null : createClock(room.control);
     room.result = null;
     room.drawOffer = null;
     room.rematchOffer = null;
@@ -322,9 +347,9 @@ export class RoomManager {
       const seat = room.seats[c]!;
       if (seat.conn !== null){
         this.sessions.set(seat.conn, { room, role: c });
-        seat.conn.send(room.snapshot(c));
+        seat.conn.send(room.snapshot(c, this.now()));
       }
     }
-    for (const spectator of room.spectators) spectator.send(room.snapshot('spectator'));
+    for (const spectator of room.spectators) spectator.send(room.snapshot('spectator', this.now()));
   }
 }

@@ -8,6 +8,7 @@ const port = Number(process.env.PORT ?? 8080);
 const host = process.env.HOST ?? '0.0.0.0';
 const HEARTBEAT_MS = 30_000;
 const SWEEP_MS = 60_000;
+const CLOCK_TICK_MS = 100;
 
 const rooms = new RoomManager();
 const wss = new WebSocketServer({ host, port, maxPayload: 4096 });
@@ -46,8 +47,11 @@ const sweeper = setInterval(() => {
   if (removed > 0) console.log(`Removed ${removed} stale room(s)`);
 }, SWEEP_MS);
 
+const clockTicker = setInterval(() => rooms.tick(), CLOCK_TICK_MS);
+
 wss.on('listening', () => console.log(`Chess server listening on ws://${host}:${port}`));
 wss.on('close', () => {
   clearInterval(heartbeat);
   clearInterval(sweeper);
+  clearInterval(clockTicker);
 });

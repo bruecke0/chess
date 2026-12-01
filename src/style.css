@@ -424,3 +424,27 @@ body { box-sizing: border-box; height: 100vh; min-height: 0; overflow: hidden; }
 @keyframes go-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes go-pop { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { #gameover, #gameover-card { animation: none; } }
+
+.clock {
+  min-width: 96px;
+  margin: 4px 0;
+  padding: 4px 14px;
+  text-align: center;
+  font-family: var(--font-ui);
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-dim);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.clock[hidden] { display: none; }
+.clock.active {
+  color: #000;
+  background: var(--neon);
+  border-color: var(--neon);
+  box-shadow: 0 0 14px var(--neon-soft);
+}
+.clock.low { color: var(--neon); border-color: var(--neon); animation: clock-pulse 1s ease-in-out infinite; }
+.clock.active.low { color: #000; }
+@keyframes clock-pulse { 50% { box-shadow: 0 0 18px var(--neon); } }

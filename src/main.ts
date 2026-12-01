@@ -12,6 +12,8 @@ import type { PgnResult } from './engine/pgn';
 import { createWorkerAgent } from './engine/agent';
 import { isMuted, playSound, setMuted, unlockAudio } from './ui/sound';
 import { OnlineClient, getToken } from './net/client';
+import { LOW_TIME_MS, formatClock, isTimeControlId } from './net/clock';
+import type { ClockSync } from './net/clock';
 import type { ConnectionStatus } from './net/client';
 import { describeResult } from './net/protocol';
 import type { ClientMessage, GameResult, Players, Role, ServerMessage } from './net/protocol';
@@ -40,6 +42,9 @@ const onlineLobby = document.getElementById('online-lobby')!;
 const onlineControls = document.getElementById('online-controls')!;
 const onlineStatus = document.getElementById('online-status')!;
 const onlineCodeInput = document.getElementById('online-code') as HTMLInputElement;
+const onlineClockSelect = document.getElementById('online-clock') as HTMLSelectElement;
+const clockTop = document.getElementById('clock-top')!;
+const clockBottom = document.getElementById('clock-bottom')!;
 const onlineCreateBtn = document.getElementById('online-create')!;
 const onlineJoinBtn = document.getElementById('online-join')!;
 const onlineResignBtn = document.getElementById('online-resign') as HTMLButtonElement;
@@ -88,6 +93,7 @@ type OnlineState = {
   rematchOffer: 'w' | 'b' | null;
   awaiting: boolean;
   skipEcho: boolean;
+  clock: { sync: ClockSync; at: number } | null;
 };
 // While set, the game is server-driven and nothing touches the saved single-player game.
 let online: OnlineState | null = null;
@@ -607,6 +613,7 @@ function draw(): void{
 const opponentOf = (color: 'w' | 'b'): 'w' | 'b' => color === 'w' ? 'b' : 'w';
 
 function renderOnline(): void{
+  updateClocks();
   const lockable = [restartBtn, undoBtn, importFenBtn, importPgnBtn, opponentSelect, fenInput, pgnInput] as HTMLButtonElement[];
   for (const el of lockable) el.disabled = online !== null;
   onlineLobby.hidden = online !== null;
@@ -656,6 +663,33 @@ function applyOnlineResult(result: GameResult): void{
   status.textContent = describeResult(result);
 }
 
+function setOnlineClock(sync: ClockSync | undefined): void{
+  if (online === null) return;
+  online.clock = sync === undefined ? null : { sync, at: performance.now() };
+}
+
+function paintClock(el: HTMLElement, color: 'w' | 'b'): void{
+  const c = online?.clock;
+  if (c === null || c === undefined){
+    el.hidden = true;
+    return;
+  }
+  const running = c.sync.running === color && !gameOver;
+  const ms = c.sync[color] - (running ? performance.now() - c.at : 0);
+  el.hidden = false;
+  el.textContent = formatClock(ms);
+  el.classList.toggle('active', running);
+  el.classList.toggle('low', ms < LOW_TIME_MS);
+  el.title = color === 'w' ? 'White' : 'Black';
+}
+
+function updateClocks(): void{
+  const bottom = flipped ? 'b' : 'w';
+  paintClock(clockBottom, bottom);
+  paintClock(clockTop, opponentOf(bottom));
+}
+setInterval(() => { if (online?.clock) updateClocks(); }, 100);
+
 function onServerMessage(msg: ServerMessage): void{
   if (online === null) return;
   onlineNotice = '';
@@ -668,6 +702,7 @@ function onServerMessage(msg: ServerMessage): void{
       online.rematchOffer = msg.rematchOffer;
       online.result = null;
       online.awaiting = false;
+      setOnlineClock(msg.clock);
       online.client.setHello({ type: 'join', code: msg.code, token: getToken() });
       try {
         sessionStorage.setItem(ROOM_KEY, msg.code);
@@ -684,13 +719,17 @@ function onServerMessage(msg: ServerMessage): void{
     case 'move': {
       const mine = msg.by === online.role;
       online.awaiting = false;
+      setOnlineClock(msg.clock);
       selected = null;
       pendingPromotion = null;
       playMove(msg.move.from, msg.move.to, msg.move.promotion, mine && online.skipEcho);
       break;
     }
     case 'presence': online.players = msg.players; break;
-    case 'result': applyOnlineResult(msg.result); break;
+    case 'result':
+      setOnlineClock(msg.clock);
+      applyOnlineResult(msg.result);
+      break;
     case 'draw-offer': online.drawOffer = msg.by; break;
     case 'draw-declined': online.drawOffer = null; break;
     case 'rematch-offer': online.rematchOffer = msg.by; break;
@@ -717,7 +756,7 @@ function startOnline(hello: ClientMessage): void{
       draw();
     }),
     conn: 'connecting', code: null, role: null, players: { w: 'empty', b: 'empty' },
-    result: null, drawOffer: null, rematchOffer: null, awaiting: false, skipEcho: false,
+    result: null, drawOffer: null, rematchOffer: null, awaiting: false, skipEcho: false, clock: null,
   };
   loadGame(createInitialState(), []);
   flipped = false;
@@ -737,7 +776,12 @@ function leaveOnline(notice = ''): void{
   draw();
 }
 
-onlineCreateBtn.addEventListener('click', () => startOnline({ type: 'create', token: getToken() }));
+onlineCreateBtn.addEventListener('click', () => {
+  const control = onlineClockSelect.value;
+  startOnline(isTimeControlId(control)
+    ? { type: 'create', token: getToken(), timeControl: control }
+    : { type: 'create', token: getToken() });
+});
 function joinFromInput(): void{
   const code = onlineCodeInput.value.trim().toUpperCase();
   if (code === '') {
@@ -767,7 +811,8 @@ function updateGameOver(): void {
   const text = status.textContent ?? '';
   const mate = /^CHECKMATE (white|black) won/.exec(text);
   const drawn = /^(DRAW|STALEMATE)/.test(text);
-  if (!gameOver || (!mate && !drawn)) {
+  const timeout = /^(white|black) won on time/.exec(text);
+  if (!gameOver || (!mate && !drawn && !timeout)) {
     gameOverDismissed = '';
     gameOverEl.hidden = true;
     return;
@@ -775,7 +820,9 @@ function updateGameOver(): void {
   const key = `${text}|${moves.length}`;
   if (gameOverDismissed === key) return;
   document.getElementById('gameover-title')!.textContent = 'GAME OVER';
-  document.getElementById('gameover-result')!.textContent = mate
+  document.getElementById('gameover-result')!.textContent = timeout
+    ? `${timeout[1] === 'white' ? 'White' : 'Black'} wins on time`
+    : mate
     ? `${mate[1] === 'white' ? 'White' : 'Black'} wins by checkmate`
     : text.startsWith('STALEMATE') ? 'Draw by stalemate' : `Draw (${text.replace(/^DRAW:\s*/, '')})`;
   const newBtn = document.getElementById('gameover-new') as HTMLButtonElement;
