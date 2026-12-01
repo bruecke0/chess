@@ -56,6 +56,10 @@ export function getLegalMoves(state: GameState, pos: Position): Position[]{
     const enemy = piece.color === 'w' ? 'b' : 'w';
     const legal = candidates.filter(move => {
         const next = movePiece(state.board, pos, move);
+        // en passant also removes the captured pawn, which can expose or resolve a check
+        if (piece.type === 'p' && pos.col !== move.col && getPiece(state.board, move) === null){
+            next[pos.row][move.col] = null;
+        }
         return !isInCheck(next, piece.color)
     })
     if (piece.type === 'k' && pos.row === row && pos.col === 4 && !isInCheck(state.board, piece.color)){
