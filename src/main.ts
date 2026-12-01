@@ -76,10 +76,19 @@ function scheduleComputer(): void{
   const id = ++searchId;
   setTimeout(() => {
     if (id !== searchId) return;
-    const move = findBestMove(state);
+    let failed: string | null = null;
+    try {
+      const move = findBestMove(state);
+      thinking = false;
+      if (move !== null) playMove(move.from, move.to, move.promotion);
+      else failed = 'Computer found no move';
+    } catch (err) {
+      console.error(err);
+      failed = 'Computer move failed';
+    }
     thinking = false;
-    if (move !== null) playMove(move.from, move.to, move.promotion);
     draw();
+    if (failed !== null) status.textContent = failed + ' - make a move or change opponent';
   }, 50);
 }
 
@@ -279,8 +288,21 @@ function playMove(from: Position, to: Position, promotion?: PieceType, skipAnima
   else playSound('move');
 }
 
+function cancelPromotion(): void{
+  pendingPromotion = null;
+  selected = null;
+  draw();
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && pendingPromotion !== null) cancelPromotion();
+});
+
 function handleClick(pos: Position): void {
-  if (pendingPromotion !== null) return;
+  if (pendingPromotion !== null){
+    cancelPromotion();
+    return;
+  }
   if (gameOver || !humanTurn()) return;
   if (selected === null) {
     const piece = getPiece(state.board, pos);
@@ -505,6 +527,7 @@ function draw(): void{
     if (thinking) status.append(" - computer thinking...");
   }
   if (pendingPromotion !== null){
+    status.textContent = 'Choose a promotion piece (Esc or click the board to cancel)';
     renderPromotion(promotionE1, state.turn, choosePromotion);
   } else {
     promotionE1.innerHTML = '';
