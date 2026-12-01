@@ -766,3 +766,22 @@ try {
   const lastRoom = sessionStorage.getItem(ROOM_KEY);
   if (lastRoom) startOnline({ type: 'join', code: lastRoom, token: getToken() });
 } catch { /* storage unavailable */ }
+{
+  const panel = document.getElementById('settings-panel')!;
+  const backdrop = document.getElementById('settings-backdrop')!;
+  const cog = document.getElementById('settings-open')!;
+  const setSettingsOpen = (open: boolean): void => {
+    panel.classList.toggle('open', open);
+    panel.setAttribute('aria-hidden', String(!open));
+    cog.setAttribute('aria-expanded', String(open));
+    backdrop.hidden = !open;
+    if (open) document.getElementById('settings-close')!.focus();
+    else cog.focus();
+  };
+  cog.addEventListener('click', () => setSettingsOpen(true));
+  document.getElementById('settings-close')!.addEventListener('click', () => setSettingsOpen(false));
+  backdrop.addEventListener('click', () => setSettingsOpen(false));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && panel.classList.contains('open')) setSettingsOpen(false);
+  });
+}

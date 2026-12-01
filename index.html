@@ -5,12 +5,6 @@
 <button id="mute">Sound: on</button>
 <label>Play vs computer: <select id="opponent"><option value="off">Off</option><option value="b">Computer plays Black</option><option value="w">Computer plays White</option></select></label>
 <div id="online-tools">
-  Online:
-  <span id="online-lobby">
-    <button id="online-create">Create room</button>
-    <input id="online-code" type="text" maxlength="8" size="8" placeholder="Room code" autocomplete="off">
-    <button id="online-join">Join</button>
-  </span>
   <span id="online-controls" hidden>
     <button id="online-resign">Resign</button>
     <button id="online-draw">Offer draw</button>
@@ -21,20 +15,42 @@
   </span>
   <span id="online-status"></span>
 </div>
-<div id="fen-tools">
-  <button id="export-fen">Export FEN</button>
-  <input id="fen-output" type="text" readonly size="60" placeholder="Current FEN">
-  <input id="fen-input" type="text" size="60" placeholder="Paste FEN to import">
-  <button id="import-fen">Load FEN</button>
-  <span id="fen-error"></span>
-</div>
-<div id="pgn-tools">
-  <button id="export-pgn">Export PGN</button>
-  <textarea id="pgn-output" readonly rows="4" cols="60" placeholder="Current PGN"></textarea>
-  <textarea id="pgn-input" rows="4" cols="60" placeholder="Paste PGN to import"></textarea>
-  <button id="import-pgn">Load PGN</button>
-  <span id="pgn-error"></span>
-</div>
+<button id="settings-open" class="cog" aria-label="Open settings" aria-controls="settings-panel" aria-expanded="false" title="Settings">&#9881;</button>
+<div id="settings-backdrop" hidden></div>
+<aside id="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" aria-hidden="true">
+  <header class="settings-head">
+    <h2 id="settings-title">Settings</h2>
+    <button id="settings-close" aria-label="Close settings" title="Close">&times;</button>
+  </header>
+  <section class="settings-section">
+    <h3>Online</h3>
+    <div id="online-lobby">
+      <button id="online-create">Create room</button>
+      <input id="online-code" type="text" maxlength="8" size="8" placeholder="Room code" autocomplete="off">
+      <button id="online-join">Join</button>
+    </div>
+  </section>
+  <section class="settings-section">
+    <h3>FEN</h3>
+    <div id="fen-tools">
+      <button id="export-fen">Export FEN</button>
+      <input id="fen-output" type="text" readonly size="60" placeholder="Current FEN">
+      <input id="fen-input" type="text" size="60" placeholder="Paste FEN to import">
+      <button id="import-fen">Load FEN</button>
+      <span id="fen-error"></span>
+    </div>
+  </section>
+  <section class="settings-section">
+    <h3>PGN</h3>
+    <div id="pgn-tools">
+      <button id="export-pgn">Export PGN</button>
+      <textarea id="pgn-output" readonly rows="4" cols="60" placeholder="Current PGN"></textarea>
+      <textarea id="pgn-input" rows="4" cols="60" placeholder="Paste PGN to import"></textarea>
+      <button id="import-pgn">Load PGN</button>
+      <span id="pgn-error"></span>
+    </div>
+  </section>
+</aside>
 <div id="captured-w" class="captured"></div>
 <div id="app"></div>
 <div id="captured-b" class="captured"></div>
