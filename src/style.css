@@ -378,7 +378,7 @@ body { box-sizing: border-box; height: 100vh; min-height: 0; overflow: hidden; }
 #online-controls[hidden] { display: none; }
 #stage { display: flex; flex-direction: column; align-items: center; align-self: center; }
 #stage .captured { min-height: 28px; font-size: 20px; }
-#moves { margin: 0; max-width: none; max-height: calc(100vh - 48px); align-self: center; }
+#moves { margin: 0; max-width: none; max-height: min(360px, 45vh); align-self: center; }
 
 @media (max-width: 860px) {
   :root { --sq: calc((100vw - 32px) / 8); }
