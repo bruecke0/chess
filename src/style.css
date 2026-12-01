@@ -426,12 +426,11 @@ body { box-sizing: border-box; height: 100vh; min-height: 0; overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { #gameover, #gameover-card { animation: none; } }
 
 .clock {
-  min-width: 96px;
-  margin: 4px 0;
-  padding: 4px 14px;
+  margin: 0;
+  padding: 2px 14px;
   text-align: center;
   font-family: var(--font-ui);
-  font-size: 1.6rem;
+  font-size: 1.5rem;
   font-variant-numeric: tabular-nums;
   color: var(--ink-dim);
   background: var(--surface);
