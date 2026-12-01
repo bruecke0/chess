@@ -1,3 +1,5 @@
+<div id="layout">
+<aside id="sidebar">
 <div id="status"></div>
 <button id="restart">New game</button>
 <button id="undo">Undo move</button>
@@ -15,6 +17,7 @@
   </span>
   <span id="online-status"></span>
 </div>
+</aside>
 <button id="settings-open" class="cog" aria-label="Open settings" aria-controls="settings-panel" aria-expanded="false" title="Settings">&#9881;</button>
 <div id="settings-backdrop" hidden></div>
 <aside id="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" aria-hidden="true">
@@ -51,9 +54,12 @@
     </div>
   </section>
 </aside>
+<main id="stage">
 <div id="captured-w" class="captured"></div>
 <div id="app"></div>
 <div id="captured-b" class="captured"></div>
 <div id="promotion"></div>
+</main>
 <div id="moves"></div>
+</div>
 <script type="module" src="/src/main.ts"></script>
