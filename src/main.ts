@@ -441,6 +441,7 @@ app.addEventListener('pointerdown', e => {
       ghost = document.createElement('div');
       ghost.className = 'drag-ghost';
       ghost.textContent = source?.firstChild?.textContent ?? '';
+      ghost.dataset.color = source?.dataset.color ?? '';
       if (source) {
         ghost.style.width = ghost.style.height = `${source.offsetWidth}px`;
         source.classList.add('dragging');

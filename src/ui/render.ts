@@ -2,7 +2,7 @@ import { getPiece } from '../engine/board';
 import type { Board, Color, Piece, PieceType, Position } from '../engine/types';
 
 const SYMBOLS: Record<Color, Record<PieceType, string>> = {
-    w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
+    w: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' },
     b: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' },
 };
 
@@ -30,6 +30,7 @@ export function renderBoard(
             const piece = getPiece(board, {row, col});
             if (piece) {
                 square.textContent = SYMBOLS[piece.color][piece.type] + '\uFE0E';
+                square.dataset.color = piece.color;
             }
             if (c === 0) {
                     const rankLabel = document.createElement('span');
@@ -83,6 +84,7 @@ export function renderPromotion(
     for (const type of choices){
         const button = document.createElement('button');
         button.textContent = SYMBOLS[color][type] + '\uFE0E';
+        button.dataset.color = color;
         button.addEventListener('click', () => onChoose(type));
         container.appendChild(button);
     }
@@ -92,7 +94,13 @@ export function renderCaptured(
     container: HTMLElement,
     pieces: Piece[],
 ): void {
-    container.textContent = pieces.map(p => SYMBOLS[p.color][p.type] + '\uFE0E').join('');
+    container.innerHTML = '';
+    for (const p of pieces) {
+        const span = document.createElement('span');
+        span.textContent = SYMBOLS[p.color][p.type] + '\uFE0E';
+        span.dataset.color = p.color;
+        container.appendChild(span);
+    }
 }
 
 export function renderMoves(
@@ -129,6 +137,7 @@ export function animateMoves(
         const ghost = document.createElement('div');
         ghost.className = 'drag-ghost';
         ghost.textContent = glyph;
+        ghost.dataset.color = dst.dataset.color ?? '';
         ghost.style.width = `${b.width}px`;
         ghost.style.height = `${b.height}px`;
         ghost.style.transform = `translate(${b.left}px, ${b.top}px)`;
