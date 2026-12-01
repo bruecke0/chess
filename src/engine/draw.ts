@@ -34,6 +34,7 @@ export function isThreefoldRepetition(states: GameState[]): boolean{
 
 export function isInsufficientMaterial(board: Board): boolean{
     const material: PieceType[] = [];
+    const bishopSquareColors = new Set<number>();
     for (let row = 0; row < 8; row++){
         for (let col = 0; col < 8; col++){
             const piece = getPiece(board, {row, col});
@@ -41,6 +42,7 @@ export function isInsufficientMaterial(board: Board): boolean{
                 continue;
             }
             material.push(piece.type); 
+            if (piece.type === 'b') bishopSquareColors.add((row + col) % 2);
         }
     }
     if (material.length === 0){
@@ -48,5 +50,6 @@ export function isInsufficientMaterial(board: Board): boolean{
     } else if (material.length === 1 && (material.includes('n') || material.includes('b'))){
         return true;
     }
-    return false;
+    // only bishops, all on the same square colour
+    return material.every(type => type === 'b') && bishopSquareColors.size === 1;
 }
