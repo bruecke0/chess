@@ -1,4 +1,6 @@
 import './style.css'
+import { initTheme } from './ui/theme';
+initTheme();
 import { getPiece } from "./engine/board";
 import { animateMoves, renderBoard, renderCaptured, renderMoves, renderPromotion } from "./ui/render";
 import type { GameState, Piece, PieceType, Position } from './engine/types';
