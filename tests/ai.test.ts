@@ -15,18 +15,31 @@ const FENS = [
 ];
 
 describe('alpha-beta search', () => {
+    // Plain minimax has no cutoffs, so full-width quiescence is too slow to use as the oracle.
     it('matches plain minimax scores', () => {
         for (const fen of FENS){
             const state = fromFen(fen);
-            const plain = searchRoot(state, 2, false)!;
-            const pruned = searchRoot(state, 2, true)!;
+            const plain = searchRoot(state, 2, false, Infinity, null, false)!;
+            const pruned = searchRoot(state, 2, true, Infinity, null, false)!;
             expect(pruned.score, fen).toBe(plain.score);
         }
     });
 
     it('matches plain minimax at depth 3 on a quiet position', () => {
         const state = fromFen(FENS[1]);
-        expect(searchRoot(state, 3, true)!.score).toBe(searchRoot(state, 3, false)!.score);
+        expect(searchRoot(state, 3, true, Infinity, null, false)!.score)
+            .toBe(searchRoot(state, 3, false, Infinity, null, false)!.score);
+    });
+
+    it('quiescence pruning matches plain minimax quiescence', () => {
+        const state = fromFen(FENS[1]);
+        expect(searchRoot(state, 1, true)!.score).toBe(searchRoot(state, 1, false)!.score);
+    });
+    it('does not grab a defended pawn with the queen at the horizon', () => {
+        const state = fromFen('4k3/8/4p3/3p4/8/8/8/3QK3 w - - 0 1');
+        const result = searchRoot(state, 1)!;
+        expect(result.move.to).not.toEqual({ row: 3, col: 3 });
+        expect(result.score).toBeGreaterThan(500);
     });
 
     it('finds mate in one', () => {

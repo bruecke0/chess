@@ -129,12 +129,60 @@ function orderedMoves(state: GameState, first: AiMove | null = null): AiMove[]{
 
 class SearchTimeout extends Error{}
 
-type Limits = { pruning: boolean; deadline: number };
+type Limits = { pruning: boolean; deadline: number; quiescence: boolean };
 const NO_DEADLINE = Infinity;
 let nodeCount = 0;
 
 function checkTime(deadline: number): void{
     if (deadline !== NO_DEADLINE && (++nodeCount & 255) === 0 && Date.now() > deadline) throw new SearchTimeout();
+}
+
+const MAX_QUIESCENCE_DEPTH = 8;
+
+// Resolves captures and promotions past the horizon so a static eval is never taken mid-exchange.
+// Stand-pat (the side to move may decline to capture) bounds the score, except when in check.
+function quiesce(state: GameState, qdepth: number, ply: number, alpha: number, beta: number, limits: Limits): number{
+    checkTime(limits.deadline);
+    if (isInsufficientMaterial(state.board) || state.halfmoveClock >= 100) return 0;
+    const moves = allMoves(state);
+    const inCheck = isInCheck(state.board, state.turn);
+    if (moves.length === 0){
+        if (!inCheck) return 0;
+        return state.turn === 'w' ? -(MATE_SCORE - ply) : MATE_SCORE - ply;
+    }
+    if (qdepth >= MAX_QUIESCENCE_DEPTH) return evaluate(state);
+    const maximizing = state.turn === 'w';
+    let best: number;
+    let candidates: AiMove[];
+    if (inCheck){
+        best = maximizing ? -Infinity : Infinity;
+        candidates = limits.pruning ? moves.sort((a, b) => orderScore(state, b) - orderScore(state, a)) : moves;
+    } else {
+        best = evaluate(state);
+        if (limits.pruning){
+            if (maximizing){
+                if (best >= beta) return best;
+                if (best > alpha) alpha = best;
+            } else {
+                if (best <= alpha) return best;
+                if (best < beta) beta = best;
+            }
+        }
+        candidates = moves.map(move => ({ move, score: orderScore(state, move) })).filter(s => s.score > 0)
+            .sort((a, b) => b.score - a.score).map(s => s.move);
+    }
+    for (const move of candidates){
+        const score = quiesce(applyMove(state, move.from, move.to, move.promotion), qdepth + 1, ply + 1, alpha, beta, limits);
+        if (maximizing){
+            if (score > best) best = score;
+            if (best > alpha) alpha = best;
+        } else {
+            if (score < best) best = score;
+            if (best < beta) beta = best;
+        }
+        if (limits.pruning && alpha >= beta) break;
+    }
+    return best;
 }
 
 // White's score for a position, `ply` moves from the root. With pruning off this is plain minimax.
@@ -145,7 +193,7 @@ function search(state: GameState, depth: number, ply: number, alpha: number, bet
         if (!isInCheck(state.board, state.turn)) return 0;
         return state.turn === 'w' ? -(MATE_SCORE - ply) : MATE_SCORE - ply;
     }
-    if (depth === 0) return evaluate(state);
+    if (depth === 0) return !limits.quiescence ? evaluate(state) : quiesce(state, 0, ply, alpha, beta, limits);
     const maximizing = state.turn === 'w';
     let best = maximizing ? -Infinity : Infinity;
     for (const move of limits.pruning ? orderedMoves(state) : allMoves(state)){
@@ -165,9 +213,9 @@ function search(state: GameState, depth: number, ply: number, alpha: number, bet
 export type SearchResult = { move: AiMove; score: number };
 
 // Searches every root move to a fixed depth. Scores are white-perspective.
-export function searchRoot(state: GameState, depth: number, pruning: boolean = true, deadline: number = NO_DEADLINE, first: AiMove | null = null): SearchResult | null{
+export function searchRoot(state: GameState, depth: number, pruning: boolean = true, deadline: number = NO_DEADLINE, first: AiMove | null = null, quiescence: boolean = true): SearchResult | null{
     const maximizing = state.turn === 'w';
-    const limits: Limits = { pruning, deadline };
+    const limits: Limits = { pruning, deadline, quiescence };
     let best: SearchResult | null = null;
     let alpha = -Infinity;
     let beta = Infinity;
