@@ -454,6 +454,48 @@ body { box-sizing: border-box; height: 100vh; min-height: 0; overflow: hidden; }
   #moves { order: 2; max-height: 200px; }
   .cog { top: 8px; right: 8px; }
 }
+/* FEN / PGN dialogs */
+.io-open { width: 100%; box-sizing: border-box; }
+.io-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--scrim);
+}
+.io-dialog[hidden] { display: none; }
+.io-card {
+  position: relative;
+  width: min(560px, 92vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 24px 28px;
+  background: var(--surface);
+  border: 1px solid var(--purple);
+  border-radius: 20px;
+  box-shadow: 0 0 22px var(--neon-faint), 0 16px 50px rgba(120, 72, 20, 0.4);
+}
+.io-card h2 { margin: 0 0 12px; color: var(--purple-soft); font-size: 1.3rem; }
+.io-card h3 { margin: 6px 0 0; color: var(--neon); font-size: 1rem; font-weight: normal; }
+.io-card #fen-tools,
+.io-card #pgn-tools {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.io-card input[type="text"], .io-card textarea { width: 100%; box-sizing: border-box; }
+.io-close { position: absolute; top: 10px; right: 10px; width: 34px; height: 34px; padding: 0; font-size: 20px; line-height: 1; border-radius: 50%; }
+
 /* Game over overlay */
 #gameover {
   position: fixed;

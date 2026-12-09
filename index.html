@@ -41,24 +41,10 @@
     </div>
   </section>
   <section class="settings-section">
-    <h3>FEN</h3>
-    <div id="fen-tools">
-      <button id="export-fen">Export FEN</button>
-      <input id="fen-output" type="text" readonly size="60" placeholder="Current FEN">
-      <input id="fen-input" type="text" size="60" placeholder="Paste FEN to import">
-      <button id="import-fen">Load FEN</button>
-      <span id="fen-error"></span>
-    </div>
+    <button id="open-fen" class="io-open" aria-haspopup="dialog">FEN</button>
   </section>
   <section class="settings-section">
-    <h3>PGN</h3>
-    <div id="pgn-tools">
-      <button id="export-pgn">Export PGN</button>
-      <textarea id="pgn-output" readonly rows="4" cols="60" placeholder="Current PGN"></textarea>
-      <textarea id="pgn-input" rows="4" cols="60" placeholder="Paste PGN to import"></textarea>
-      <button id="import-pgn">Load PGN</button>
-      <span id="pgn-error"></span>
-    </div>
+    <button id="open-pgn" class="io-open" aria-haspopup="dialog">PGN</button>
   </section>
 </aside>
 <main id="stage">
@@ -68,6 +54,36 @@
 <div id="promotion"></div>
 </main>
 <div id="moves"></div>
+</div>
+<div id="fen-dialog" class="io-dialog" hidden>
+  <div class="io-card" role="dialog" aria-modal="true" aria-labelledby="fen-title">
+    <button class="io-close" aria-label="Close" title="Close">&times;</button>
+    <h2 id="fen-title">FEN</h2>
+    <div id="fen-tools">
+      <h3>Export current position</h3>
+      <button id="export-fen">Export FEN</button>
+      <input id="fen-output" type="text" readonly placeholder="Current FEN">
+      <h3>Import position</h3>
+      <input id="fen-input" type="text" placeholder="Paste FEN to import" autocomplete="off">
+      <button id="import-fen">Load FEN</button>
+      <span id="fen-error" role="alert"></span>
+    </div>
+  </div>
+</div>
+<div id="pgn-dialog" class="io-dialog" hidden>
+  <div class="io-card" role="dialog" aria-modal="true" aria-labelledby="pgn-title">
+    <button class="io-close" aria-label="Close" title="Close">&times;</button>
+    <h2 id="pgn-title">PGN</h2>
+    <div id="pgn-tools">
+      <h3>Export current game</h3>
+      <button id="export-pgn">Export PGN</button>
+      <textarea id="pgn-output" readonly rows="5" placeholder="Current PGN"></textarea>
+      <h3>Import game</h3>
+      <textarea id="pgn-input" rows="5" placeholder="Paste PGN to import"></textarea>
+      <button id="import-pgn">Load PGN</button>
+      <span id="pgn-error" role="alert"></span>
+    </div>
+  </div>
 </div>
 <div id="gameover" hidden>
   <div id="gameover-card" role="alertdialog" aria-modal="true" aria-labelledby="gameover-title">

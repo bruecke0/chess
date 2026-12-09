@@ -205,6 +205,7 @@ function importFen(fen: string): void{
   fenOutput.value = '';
   fenInput.value = '';
   draw();
+  document.getElementById('fen-dialog')!.hidden = true;
 }
 
 function currentResult(): PgnResult{
@@ -230,6 +231,7 @@ function importPgn(text: string): void{
   pgnOutput.value = '';
   pgnInput.value = '';
   draw();
+  document.getElementById('pgn-dialog')!.hidden = true;
 }
 
 function loadGame(start: GameState, list: SavedMove[]): void{
@@ -507,6 +509,27 @@ exportPgnBtn.addEventListener('click', () => {
   navigator.clipboard?.writeText(pgn).catch(() => {});
 });
 importPgnBtn.addEventListener('click', () => importPgn(pgnInput.value));
+function wireDialog(openId: string, dialogId: string, focusEl: HTMLElement): void{
+  const dialog = document.getElementById(dialogId)!;
+  const opener = document.getElementById(openId)!;
+  const close = () => {
+    dialog.hidden = true;
+    opener.focus();
+  };
+  opener.addEventListener('click', () => {
+    dialog.hidden = false;
+    focusEl.focus();
+  });
+  dialog.querySelector('.io-close')!.addEventListener('click', close);
+  dialog.addEventListener('pointerdown', e => {
+    if (e.target === dialog) close();
+  });
+  dialog.addEventListener('keydown', e => {
+    if (e.key === 'Escape') close();
+  });
+}
+wireDialog('open-fen', 'fen-dialog', exportFenBtn);
+wireDialog('open-pgn', 'pgn-dialog', exportPgnBtn);
 const muteBtn = document.getElementById('mute')!;
 muteBtn.addEventListener('click', () => {
   setMuted(!isMuted());
