@@ -1,9 +1,16 @@
-/* Macaron by Almairatype - personal-use license, used here for this personal project only. */
+/* Roboto Mono, SIL Open Font License (see /fonts/RobotoMono-OFL.txt). */
 @font-face {
-  font-family: 'Macaron';
-  src: url('/fonts/Macaron.ttf') format('truetype');
-  font-weight: normal;
+  font-family: 'Roboto Mono';
+  src: url('/fonts/RobotoMono-VariableFont_wght.ttf') format('truetype');
+  font-weight: 100 700;
   font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Roboto Mono';
+  src: url('/fonts/RobotoMono-Italic-VariableFont_wght.ttf') format('truetype');
+  font-weight: 100 700;
+  font-style: italic;
   font-display: swap;
 }
 
@@ -29,7 +36,7 @@
   --piece-b-rim: #f7e2b8;
   --radius: 14px;
   --shadow: 0 6px 18px rgba(120, 72, 20, 0.18);
-  --font-ui: 'Macaron', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+  --font-ui: 'Roboto Mono', ui-monospace, Consolas, monospace;
   --font-pieces: 'Segoe UI Symbol', 'Apple Symbols', 'Noto Sans Symbols 2', 'DejaVu Sans', 'Arial Unicode MS', sans-serif;
   --glow-top: rgba(255, 214, 130, 0.55);
   --glow-bottom: rgba(217, 149, 74, 0.25);
