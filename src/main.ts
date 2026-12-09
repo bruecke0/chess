@@ -625,8 +625,9 @@ function draw(): void{
   } else {
     promotionE1.innerHTML = '';
   }
-  renderCaptured(flipped ? capturedB : capturedW, captured.filter(p => p.color === 'b'));
-  renderCaptured(flipped ? capturedW : capturedB, captured.filter(p => p.color === 'w'));
+  // #captured-w is the top strip, #captured-b the bottom; each shows what its side's player captured
+  renderCaptured(flipped ? capturedB : capturedW, captured.filter(p => p.color === 'w'));
+  renderCaptured(flipped ? capturedW : capturedB, captured.filter(p => p.color === 'b'));
   renderMoves(movesE1, moves, startNumber, startsWithBlack);
   animateMoves(app, pendingSlides);
   pendingSlides = [];
