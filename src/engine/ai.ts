@@ -117,11 +117,35 @@ function orderScore(state: GameState, move: AiMove): number{
     return score;
 }
 
-function orderedMoves(state: GameState, first: AiMove | null = null): AiMove[]{
-    const scored = allMoves(state).map(move => ({ move, score: orderScore(state, move) }));
+function sameMove(a: AiMove, b: AiMove): boolean{
+    return a.from.row === b.from.row && a.from.col === b.from.col && a.to.row === b.to.row && a.to.col === b.to.col
+        && a.promotion === b.promotion;
+}
+
+// Up to two quiet moves per ply that recently caused a beta cutoff.
+export type Killers = AiMove[][];
+const MAX_KILLERS = 2;
+// Below every capture/promotion score (all >= 100) but above plain quiet moves (0).
+const KILLER_SCORE = 1;
+
+function recordKiller(killers: Killers, ply: number, move: AiMove): void{
+    const slot = killers[ply] ??= [];
+    if (slot.some(k => sameMove(k, move))) return;
+    slot.unshift(move);
+    if (slot.length > MAX_KILLERS) slot.pop();
+}
+
+// Order: first move, captures (MVV-LVA) and promotions, killers, then other quiet moves.
+// Killers only count if they are in the generated list, so they are always legal here.
+// The sort is stable, so equal scores keep generation order and results stay deterministic.
+export function orderedMoves(state: GameState, first: AiMove | null = null, killers: AiMove[] = []): AiMove[]{
+    const scored = allMoves(state).map(move => {
+        let score = orderScore(state, move);
+        if (score === 0 && killers.some(k => sameMove(k, move))) score = KILLER_SCORE;
+        return { move, score };
+    });
     if (first !== null){
-        const hit = scored.find(s => s.move.from.row === first.from.row && s.move.from.col === first.from.col
-            && s.move.to.row === first.to.row && s.move.to.col === first.to.col);
+        const hit = scored.find(s => sameMove(s.move, first));
         if (hit) hit.score = Infinity;
     }
     return scored.sort((a, b) => b.score - a.score).map(s => s.move);
@@ -129,7 +153,7 @@ function orderedMoves(state: GameState, first: AiMove | null = null): AiMove[]{
 
 class SearchTimeout extends Error{}
 
-type Limits = { pruning: boolean; deadline: number; quiescence: boolean };
+type Limits = { pruning: boolean; deadline: number; quiescence: boolean; killers: Killers };
 const NO_DEADLINE = Infinity;
 let nodeCount = 0;
 
@@ -196,7 +220,7 @@ function search(state: GameState, depth: number, ply: number, alpha: number, bet
     if (depth === 0) return !limits.quiescence ? evaluate(state) : quiesce(state, 0, ply, alpha, beta, limits);
     const maximizing = state.turn === 'w';
     let best = maximizing ? -Infinity : Infinity;
-    for (const move of limits.pruning ? orderedMoves(state) : allMoves(state)){
+    for (const move of limits.pruning ? orderedMoves(state, null, limits.killers[ply] ?? []) : allMoves(state)){
         const score = search(applyMove(state, move.from, move.to, move.promotion), depth - 1, ply + 1, alpha, beta, limits);
         if (maximizing){
             if (score > best) best = score;
@@ -205,7 +229,10 @@ function search(state: GameState, depth: number, ply: number, alpha: number, bet
             if (score < best) best = score;
             if (best < beta) beta = best;
         }
-        if (limits.pruning && alpha >= beta) break;
+        if (limits.pruning && alpha >= beta){
+            if (orderScore(state, move) === 0) recordKiller(limits.killers, ply, move);
+            break;
+        }
     }
     return best;
 }
@@ -213,9 +240,9 @@ function search(state: GameState, depth: number, ply: number, alpha: number, bet
 export type SearchResult = { move: AiMove; score: number };
 
 // Searches every root move to a fixed depth. Scores are white-perspective.
-export function searchRoot(state: GameState, depth: number, pruning: boolean = true, deadline: number = NO_DEADLINE, first: AiMove | null = null, quiescence: boolean = true): SearchResult | null{
+export function searchRoot(state: GameState, depth: number, pruning: boolean = true, deadline: number = NO_DEADLINE, first: AiMove | null = null, quiescence: boolean = true, killers: Killers = []): SearchResult | null{
     const maximizing = state.turn === 'w';
-    const limits: Limits = { pruning, deadline, quiescence };
+    const limits: Limits = { pruning, deadline, quiescence, killers };
     let best: SearchResult | null = null;
     let alpha = -Infinity;
     let beta = Infinity;
@@ -245,9 +272,10 @@ export function findBestMove(state: GameState, options: SearchOptions = {}): AiM
     const maxDepth = options.depth ?? DEFAULT_DEPTH;
     const deadline = Date.now() + (options.timeLimitMs ?? DEFAULT_TIME_LIMIT_MS);
     let best: SearchResult | null = null;
+    const killers: Killers = [];
     for (let depth = 1; depth <= maxDepth; depth++){
         try {
-            const result = searchRoot(state, depth, true, depth === 1 ? NO_DEADLINE : deadline, best?.move ?? null);
+            const result = searchRoot(state, depth, true, depth === 1 ? NO_DEADLINE : deadline, best?.move ?? null, true, killers);
             if (result === null) break;
             best = result;
             if (Math.abs(result.score) >= MATE_SCORE - 100) break;

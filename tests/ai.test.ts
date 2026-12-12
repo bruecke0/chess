@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findBestMove, MATE_SCORE, searchRoot } from '../src/engine/ai';
+import { findBestMove, MATE_SCORE, orderedMoves, searchRoot } from '../src/engine/ai';
 import { fromFen } from '../src/engine/fen';
 import { getLegalMoves } from '../src/engine/check';
 import { getPiece } from '../src/engine/board';
@@ -44,6 +44,33 @@ describe('alpha-beta search', () => {
 
     it('finds mate in one', () => {
         expect(searchRoot(fromFen(FENS[5]), 2)!.score).toBeGreaterThan(MATE_SCORE - 10);
+    });
+
+    it('orders pawn-takes-queen before queen-takes-pawn', () => {
+        const moves = orderedMoves(fromFen('4k3/8/8/5q2/p3P3/8/8/3QK3 w - - 0 1'));
+        expect(moves[0]).toEqual({ from: { row: 4, col: 4 },         to: { row: 3, col: 5 } });
+        expect(moves[1]).toEqual({ from: { row: 7, col: 3 }, to: { row: 4, col: 0 } });
+    });
+
+    it('orders a killer ahead of other quiet moves but after captures', () => {
+        const killer = { from: { row: 7, col: 6 }, to: { row: 5, col: 5 } };
+        const quiet = orderedMoves(fromFen(FENS[0]), null, [killer]);
+        expect(quiet[0]).toEqual(killer);
+        const tactical = orderedMoves(fromFen('4k3/8/8/5q2/p3P3/8/8/3QK3 w - - 0 1'), null, [{ from: { row: 7, col: 4 }, to: { row: 6, col: 4 } }]);
+        expect(tactical[2]).toEqual({ from: { row: 7, col: 4 }, to: { row: 6, col: 4 } });
+    });
+
+    it('ignores killers that are not legal in the position', () => {
+        const state = fromFen(FENS[0]);
+        const bogus = { from: { row: 6, col: 4 }, to: { row: 3, col: 4 } };
+        expect(orderedMoves(state, null, [bogus])).toEqual(orderedMoves(state));
+    });
+
+    it('keeps best moves on tactical positions', () => {
+        const mate = fromFen(FENS[5]);
+        expect(searchRoot(mate, 3)!.score).toBeGreaterThan(MATE_SCORE - 10);
+        const promo = fromFen(FENS[6]);
+        expect(findBestMove(promo, { depth: 3, timeLimitMs: 5000 })).toEqual({ from: { row: 1, col: 0 }, to: { row: 0, col: 0 }, promotion: 'q' });
     });
 
     it('returns a legal move and respects the time limit', () => {
