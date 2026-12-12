@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "selfplay": "tsx tools/selfplay/cli.ts",
     "server": "tsx server/index.ts",
     "typecheck:server": "tsc -p server/tsconfig.json",
     "dev:all": "concurrently -k -n server,client \"npm:server\" \"vite --host\""
