@@ -14,7 +14,7 @@ const USAGE = `Usage: npm run selfplay -- --a <dir|git-ref> --b <dir|git-ref> [o
                     Refs are checked out into temporary git worktrees. "." is the current tree.
   --games N         Number of games (default 100); colours alternate every game
   --movetime MS     Time per move in ms (default 200)
-  --depth D         Fixed search depth per move instead of a time limit
+  --depth D         Fixed search depth per move (time limit applies only if --movetime is also given)
   --concurrency N   Parallel games (default: half the CPU cores)
   --seed N          RNG seed for openings (default 1)
   --opening-plies N Random opening plies per game (default 4)
@@ -25,7 +25,7 @@ const { values } = parseArgs({
     options: {
         a: { type: 'string' }, b: { type: 'string' },
         games: { type: 'string', default: '100' },
-        movetime: { type: 'string', default: '200' },
+        movetime: { type: 'string' },
         depth: { type: 'string' },
         concurrency: { type: 'string' },
         seed: { type: 'string', default: '1' },
@@ -48,8 +48,8 @@ const num = (name: string, raw: string | undefined, fallback: number): number =>
     return n;
 };
 const games = num('games', values.games, 100);
-const movetime = num('movetime', values.movetime, 200);
 const depth = values.depth === undefined ? null : num('depth', values.depth, 0);
+const movetime = values.movetime === undefined && depth !== null ? null : num('movetime', values.movetime, 200);
 const concurrency = Math.max(1, num('concurrency', values.concurrency, Math.max(1, Math.floor(availableParallelism() / 2))));
 const seed = num('seed', values.seed, 1);
 const openingPlies = num('opening-plies', values['opening-plies'], 4);
@@ -108,7 +108,7 @@ async function main(): Promise<void> {
     const aDir = resolveSource(values.a!, 'a');
     const bDir = resolveSource(values.b!, 'b');
     console.log(`A: ${describe(values.a!, aDir)}\nB: ${describe(values.b!, bDir)}`);
-    console.log(`games=${games} ${depth === null ? `movetime=${movetime}ms` : `depth=${depth}`} concurrency=${concurrency} seed=${seed} opening-plies=${openingPlies}\n`);
+    console.log(`games=${games} ${depth === null ? `movetime=${movetime}ms` : `depth=${depth}${movetime === null ? '' : ` movetime=${movetime}ms`}`} concurrency=${concurrency} seed=${seed} opening-plies=${openingPlies}\n`);
 
     const tasks: GameTask[] = Array.from({ length: games }, (_, i) => ({
         id: i, aDir, bDir, aIsWhite: i % 2 === 0, seed: seed * 1000003 + Math.floor(i / 2),

@@ -47,5 +47,5 @@ npm run selfplay -- --a main --b bruecke0-quiescence-search --games 100 --moveti
 
 - `--a` / `--b`: a checkout directory or any git ref (refs are checked out into temporary worktrees; `.` is the current tree). Each side's own `src/engine/ai.ts` is used; the rules/draw logic comes from the current tree.
 - Colours alternate each game; each opening (seeded random `--opening-plies`, default 4) is played from both sides. `--seed` makes runs reproducible.
-- `--movetime MS` (default 200) or `--depth D` for fixed depth; `--max-plies` (default 300) adjudicates a draw.
+- `--movetime MS` (default 200) and/or `--depth D` (depth alone has no time limit; with both, depth is a cap); `--max-plies` (default 300) adjudicates a draw.
 - Prints per-game results, then W/D/L, score % and an Elo difference with a 95% CI. Keep `--concurrency` below your core count, since parallel games share CPU and distort time-based results.

@@ -19,7 +19,7 @@ export type GameTask = {
     aIsWhite: boolean;
     seed: number;
     openingPlies: number;
-    movetime: number;
+    movetime: number | null;
     depth: number | null;
     maxPlies: number;
 };
@@ -118,9 +118,7 @@ async function playGame(task: GameTask): Promise<GameOutcome> {
     if (opening === null) throw new Error('could not generate a playable opening');
     let { state } = opening;
     const { history, sans } = opening;
-    const options = task.depth === null
-        ? { depth: 64, timeLimitMs: task.movetime }
-        : { depth: task.depth, timeLimitMs: 24 * 3600 * 1000 };
+    const options = { depth: task.depth ?? 64, timeLimitMs: task.movetime ?? 24 * 3600 * 1000 };
 
     let end = terminal(state, history);
     while (end === null) {
