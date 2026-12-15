@@ -1,6 +1,6 @@
 import { getPiece } from "./board";
 import { getLegalMoves, hasLegalMoves, isInCheck } from "./check";
-import { isInsufficientMaterial } from "./draw";
+import { isInsufficientMaterial, positionKey } from "./draw";
 import { applyMove } from "./game";
 import type { GameState, PieceType, Position } from "./types";
 
@@ -9,6 +9,8 @@ export type AiMove = { from: Position; to: Position; promotion?: PieceType };
 export const MATE_SCORE = 100000;
 export const DEFAULT_DEPTH = 4;
 export const DEFAULT_TIME_LIMIT_MS = 1500;
+// Centipawns the root side gives up for a repetition draw, so it avoids repeating when ahead and accepts it when behind.
+export const REPETITION_CONTEMPT = 20;
 
 const PIECE_VALUES: Record<PieceType, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
 
@@ -153,12 +155,23 @@ export function orderedMoves(state: GameState, first: AiMove | null = null, kill
 
 class SearchTimeout extends Error{}
 
-type Limits = { pruning: boolean; deadline: number; quiescence: boolean; killers: Killers };
+// `line` holds the game history before the root plus the current search path (ancestors of the node being searched).
+type Limits = { pruning: boolean; deadline: number; quiescence: boolean; killers: Killers; line: GameState[]; repetitionScore: number };
 const NO_DEADLINE = Infinity;
 let nodeCount = 0;
 
 function checkTime(deadline: number): void{
     if (deadline !== NO_DEADLINE && (++nodeCount & 255) === 0 && Date.now() > deadline) throw new SearchTimeout();
+}
+
+// Reversible plies cannot span an irreversible move, so only ancestors within halfmoveClock plies can match.
+function repeatsInLine(state: GameState, line: GameState[]): boolean{
+    if (state.halfmoveClock < 4) return false;
+    const key = positionKey(state);
+    for (let back = 4; back <= state.halfmoveClock && back <= line.length; back += 2){
+        if (positionKey(line[line.length - back]) === key) return true;
+    }
+    return false;
 }
 
 const MAX_QUIESCENCE_DEPTH = 8;
@@ -213,6 +226,7 @@ function quiesce(state: GameState, qdepth: number, ply: number, alpha: number, b
 function search(state: GameState, depth: number, ply: number, alpha: number, beta: number, limits: Limits): number{
     checkTime(limits.deadline);
     if (isInsufficientMaterial(state.board) || state.halfmoveClock >= 100) return 0;
+    if (repeatsInLine(state, limits.line)) return limits.repetitionScore;
     if (!hasLegalMoves(state)){
         if (!isInCheck(state.board, state.turn)) return 0;
         return state.turn === 'w' ? -(MATE_SCORE - ply) : MATE_SCORE - ply;
@@ -220,6 +234,7 @@ function search(state: GameState, depth: number, ply: number, alpha: number, bet
     if (depth === 0) return !limits.quiescence ? evaluate(state) : quiesce(state, 0, ply, alpha, beta, limits);
     const maximizing = state.turn === 'w';
     let best = maximizing ? -Infinity : Infinity;
+    limits.line.push(state);
     for (const move of limits.pruning ? orderedMoves(state, null, limits.killers[ply] ?? []) : allMoves(state)){
         const score = search(applyMove(state, move.from, move.to, move.promotion), depth - 1, ply + 1, alpha, beta, limits);
         if (maximizing){
@@ -234,15 +249,21 @@ function search(state: GameState, depth: number, ply: number, alpha: number, bet
             break;
         }
     }
+    limits.line.pop();
     return best;
 }
 
 export type SearchResult = { move: AiMove; score: number };
 
 // Searches every root move to a fixed depth. Scores are white-perspective.
-export function searchRoot(state: GameState, depth: number, pruning: boolean = true, deadline: number = NO_DEADLINE, first: AiMove | null = null, quiescence: boolean = true, killers: Killers = []): SearchResult | null{
+export function searchRoot(state: GameState, depth: number, pruning: boolean = true, deadline: number = NO_DEADLINE, first: AiMove | null = null, quiescence: boolean = true, killers: Killers = [], history: GameState[] = []): SearchResult | null{
     const maximizing = state.turn === 'w';
-    const limits: Limits = { pruning, deadline, quiescence, killers };
+    const rootKey = positionKey(state);
+    const line = history.length > 0 && positionKey(history[history.length - 1]) === rootKey ? history.slice(0, -1) : history.slice();
+    line.push(state);
+    // White-perspective draw score: slightly bad for whichever side is to move at the root.
+    const repetitionScore = maximizing ? -REPETITION_CONTEMPT : REPETITION_CONTEMPT;
+    const limits: Limits = { pruning, deadline, quiescence, killers, line, repetitionScore };
     let best: SearchResult | null = null;
     let alpha = -Infinity;
     let beta = Infinity;
@@ -259,11 +280,12 @@ export function searchRoot(state: GameState, depth: number, pruning: boolean = t
     return best;
 }
 
-export type SearchOptions = { depth?: number; timeLimitMs?: number };
+// `history` is the game so far (positions before the state being searched; a trailing copy of it is ignored).
+export type SearchOptions = { depth?: number; timeLimitMs?: number; history?: GameState[] };
 
 // Anything that can pick a move for the side to move; swap in another engine here.
 export interface MoveAgent{
-    chooseMove(state: GameState): Promise<AiMove | null>;
+    chooseMove(state: GameState, history?: GameState[]): Promise<AiMove | null>;
     cancel(): void;
 }
 
@@ -275,7 +297,7 @@ export function findBestMove(state: GameState, options: SearchOptions = {}): AiM
     const killers: Killers = [];
     for (let depth = 1; depth <= maxDepth; depth++){
         try {
-            const result = searchRoot(state, depth, true, depth === 1 ? NO_DEADLINE : deadline, best?.move ?? null, true, killers);
+            const result = searchRoot(state, depth, true, depth === 1 ? NO_DEADLINE : deadline, best?.move ?? null, true, killers, options.history ?? []);
             if (result === null) break;
             best = result;
             if (Math.abs(result.score) >= MATE_SCORE - 100) break;

@@ -121,7 +121,7 @@ function scheduleComputer(): void{
   if (online !== null || computer !== state.turn || gameOver || thinking || pendingPromotion !== null) return;
   thinking = true;
   const id = ++searchId;
-  agent.chooseMove(state).then(move => {
+  agent.chooseMove(state, history.map(h => h.state)).then(move => {
     if (id !== searchId) return;
     thinking = false;
     let failed: string | null = null;

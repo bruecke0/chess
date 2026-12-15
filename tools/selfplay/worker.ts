@@ -10,7 +10,7 @@ import type { GameState, PieceType, Position } from '../../src/engine/types';
 import type { PgnResult } from '../../src/engine/pgn';
 
 type Move = { from: Position; to: Position; promotion?: PieceType };
-type FindBestMove = (state: GameState, options: { depth?: number; timeLimitMs?: number }) => Move | null;
+type FindBestMove = (state: GameState, options: { depth?: number; timeLimitMs?: number; history?: GameState[] }) => Move | null;
 
 export type GameTask = {
     id: number;
@@ -127,7 +127,7 @@ async function playGame(task: GameTask): Promise<GameOutcome> {
             break;
         }
         const aToMove = (state.turn === 'w') === task.aIsWhite;
-        const move = (aToMove ? findA : findB)(state, options);
+        const move = (aToMove ? findA : findB)(state, { ...options, history });
         if (move === null) {
             end = { result: '1/2-1/2', reason: 'no move returned' };
             break;

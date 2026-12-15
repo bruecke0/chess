@@ -53,7 +53,7 @@ export function createWorkerAgent(): MoveAgent{
     }
 
     return {
-        chooseMove(state: GameState): Promise<AiMove | null>{
+        chooseMove(state: GameState, history: GameState[] = []): Promise<AiMove | null>{
             stop();
             return new Promise((resolve, reject) => {
                 const target = start();
@@ -61,13 +61,13 @@ export function createWorkerAgent(): MoveAgent{
                     timer = setTimeout(() => {
                         timer = null;
                         pending = null;
-                        try { resolve(findBestMove(state)); } catch (err) { reject(err as Error); }
+                        try { resolve(findBestMove(state, { history })); } catch (err) { reject(err as Error); }
                     }, 50);
                     pending = { resolve, reject };
                     return;
                 }
                 pending = { resolve, reject };
-                const request: WorkerRequest = { id: ++nextId, state };
+                const request: WorkerRequest = { id: ++nextId, state, history };
                 target.postMessage(request);
             });
         },
