@@ -10,7 +10,7 @@ import type { GameState, PieceType, Position } from '../../src/engine/types';
 import type { PgnResult } from '../../src/engine/pgn';
 
 type Move = { from: Position; to: Position; promotion?: PieceType };
-type FindBestMove = (state: GameState, options: { depth?: number; timeLimitMs?: number; history?: GameState[] }) => Move | null;
+type FindBestMove = (state: GameState, options: { depth?: number; timeLimitMs?: number; history?: GameState[]; elo?: number | null; random?: () => number }) => Move | null;
 
 export type GameTask = {
     id: number;
@@ -22,6 +22,8 @@ export type GameTask = {
     movetime: number | null;
     depth: number | null;
     maxPlies: number;
+    aElo: number | null;
+    bElo: number | null;
 };
 
 export type GameOutcome = {
@@ -118,6 +120,7 @@ async function playGame(task: GameTask): Promise<GameOutcome> {
     if (opening === null) throw new Error('could not generate a playable opening');
     let { state } = opening;
     const { history, sans } = opening;
+    const rng = mulberry32(task.seed * 31 + task.id + 12345);
     const options = { depth: task.depth ?? 64, timeLimitMs: task.movetime ?? 24 * 3600 * 1000 };
 
     let end = terminal(state, history);
@@ -127,7 +130,7 @@ async function playGame(task: GameTask): Promise<GameOutcome> {
             break;
         }
         const aToMove = (state.turn === 'w') === task.aIsWhite;
-        const move = (aToMove ? findA : findB)(state, { ...options, history });
+        const move = (aToMove ? findA : findB)(state, { ...options, history, elo: aToMove ? task.aElo : task.bElo, random: rng });
         if (move === null) {
             end = { result: '1/2-1/2', reason: 'no move returned' };
             break;

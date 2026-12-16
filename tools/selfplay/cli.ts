@@ -31,6 +31,7 @@ const { values } = parseArgs({
         seed: { type: 'string', default: '1' },
         'opening-plies': { type: 'string', default: '4' },
         'max-plies': { type: 'string', default: '300' },
+        'a-elo': { type: 'string' }, 'b-elo': { type: 'string' },
         pgn: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
     },
@@ -54,6 +55,9 @@ const concurrency = Math.max(1, num('concurrency', values.concurrency, Math.max(
 const seed = num('seed', values.seed, 1);
 const openingPlies = num('opening-plies', values['opening-plies'], 4);
 const maxPlies = num('max-plies', values['max-plies'], 300);
+
+const aElo = values['a-elo'] === undefined ? null : num('a-elo', values['a-elo'], 0);
+const bElo = values['b-elo'] === undefined ? null : num('b-elo', values['b-elo'], 0);
 
 const worktrees: string[] = [];
 let tempRoot: string | null = null;
@@ -107,12 +111,12 @@ function summarize(w: number, d: number, l: number): string {
 async function main(): Promise<void> {
     const aDir = resolveSource(values.a!, 'a');
     const bDir = resolveSource(values.b!, 'b');
-    console.log(`A: ${describe(values.a!, aDir)}\nB: ${describe(values.b!, bDir)}`);
+    console.log(`A: ${describe(values.a!, aDir)}${aElo === null ? '' : `  elo=${aElo}`}\nB: ${describe(values.b!, bDir)}${bElo === null ? '' : `  elo=${bElo}`}`);
     console.log(`games=${games} ${depth === null ? `movetime=${movetime}ms` : `depth=${depth}${movetime === null ? '' : ` movetime=${movetime}ms`}`} concurrency=${concurrency} seed=${seed} opening-plies=${openingPlies}\n`);
 
     const tasks: GameTask[] = Array.from({ length: games }, (_, i) => ({
         id: i, aDir, bDir, aIsWhite: i % 2 === 0, seed: seed * 1000003 + Math.floor(i / 2),
-        openingPlies, movetime, depth, maxPlies,
+        openingPlies, movetime, depth, maxPlies, aElo, bElo,
     }));
     const outcomes: GameOutcome[] = [];
     let w = 0, d = 0, l = 0;

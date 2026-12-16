@@ -438,6 +438,7 @@ body { box-sizing: border-box; height: 100vh; min-height: 0; overflow: hidden; }
 #sidebar #status { margin: 0; width: auto; border-radius: var(--radius); font-size: 18px; }
 #sidebar button, #sidebar select { width: 100%; box-sizing: border-box; }
 #sidebar label { display: flex; flex-direction: column; gap: 4px; }
+#strength-hint { font-family: var(--font-ui); font-size: 12px; color: var(--ink-dim); }
 #sidebar #online-tools { margin: 0; padding: 8px 10px; max-width: none; }
 #online-controls { display: flex; flex-wrap: wrap; gap: 6px; }
 #online-controls[hidden] { display: none; }

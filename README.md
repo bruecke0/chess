@@ -49,3 +49,10 @@ npm run selfplay -- --a main --b bruecke0-quiescence-search --games 100 --moveti
 - Colours alternate each game; each opening (seeded random `--opening-plies`, default 4) is played from both sides. `--seed` makes runs reproducible.
 - `--movetime MS` (default 200) and/or `--depth D` (depth alone has no time limit; with both, depth is a cap); `--max-plies` (default 300) adjudicates a draw.
 - Prints per-game results, then W/D/L, score % and an Elo difference with a 95% CI. Keep `--concurrency` below your core count, since parallel games share CPU and distort time-based results.
+- `--a-elo N` / `--b-elo N` limit a side to a computer-strength level (see below), e.g. `--a . --b . --a-elo 1400 --b-elo 1200`; omit for full strength.
+
+### Computer strength
+
+The "Computer strength" setting (800-2000, or Max) caps search depth/time and picks among near-best root moves (within a centipawn margin, weighted by loss) so lower levels play plausible, human-like but inexact moves. Max is the unchanged, deterministic full-strength search. The table is `STRENGTH_LEVELS` in `src/engine/ai.ts`.
+
+**The numbers are nominal and relative to this engine only; they are not FIDE, Lichess or chess.com ratings.** They were calibrated by self-play between adjacent levels (movetime 200 ms, 60 games per pair, 100 for 800/1000, max 200 plies): each step is roughly +110 to +240 Elo (mean about +160, 95% CIs about +-80) rather than a uniform 200, and Max is about +130 above 2000. No external reference was used.

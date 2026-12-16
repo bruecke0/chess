@@ -323,17 +323,82 @@ export function searchRoot(state: GameState, depth: number, pruning: boolean = t
     return best;
 }
 
+// Like searchRoot, but returns every root move scoring within `margin` centipawns of the best (scores are exact for those).
+// Moves outside the window fail low and are dropped, which keeps the search close to the cost of a normal alpha-beta root.
+export function searchRootCandidates(state: GameState, depth: number, margin: number, deadline: number = NO_DEADLINE, first: AiMove | null = null, killers: Killers = [], history: GameState[] = []): SearchResult[]{
+    const maximizing = state.turn === 'w';
+    const rootKey = positionKey(state);
+    const line = history.length > 0 && positionKey(history[history.length - 1]) === rootKey ? history.slice(0, -1) : history.slice();
+    line.push(state);
+    const repetitionScore = maximizing ? -REPETITION_CONTEMPT : REPETITION_CONTEMPT;
+    const limits: Limits = { pruning: true, deadline, quiescence: true, killers, line, repetitionScore };
+    const found: SearchResult[] = [];
+    let best = maximizing ? -Infinity : Infinity;
+    let alpha = -Infinity;
+    let beta = Infinity;
+    for (const move of orderedMoves(state, first)){
+        const score = search(applyMove(state, move.from, move.to, move.promotion), Math.max(depth, 1) - 1, 1, alpha, beta, limits);
+        if (maximizing ? score <= alpha : score >= beta) continue;
+        found.push({ move, score });
+        if (maximizing ? score > best : score < best){
+            best = score;
+            if (maximizing) alpha = best - margin;
+            else beta = best + margin;
+        }
+    }
+    return found.filter(r => (maximizing ? best - r.score : r.score - best) <= margin);
+}
+
+// Strength levels, nominal Elo on this engine's own scale (NOT FIDE/Lichess ratings; see README "Computer strength").
+// depth/timeMs cap the search; moves within `margin` cp of the best are picked with weight exp(-loss / temperature),
+// so weak levels play plausible-but-inexact moves and can never lose more than `margin` cp relative to their search.
+export type StrengthLevel = { elo: number; depth: number; timeMs: number; margin: number; temperature: number };
+export const STRENGTH_LEVELS: readonly StrengthLevel[] = [
+    { elo: 800, depth: 1, timeMs: 100, margin: 280, temperature: 130 },
+    { elo: 1000, depth: 1, timeMs: 100, margin: 200, temperature: 90 },
+    { elo: 1200, depth: 2, timeMs: 200, margin: 150, temperature: 70 },
+    { elo: 1400, depth: 2, timeMs: 300, margin: 100, temperature: 45 },
+    { elo: 1600, depth: 3, timeMs: 500, margin: 70, temperature: 30 },
+    { elo: 1800, depth: 3, timeMs: 800, margin: 40, temperature: 15 },
+    { elo: 2000, depth: 4, timeMs: 1200, margin: 25, temperature: 8 },
+];
+export const MAX_ELO = null;
+
+// Nearest defined level; undefined/null (Max) means full strength.
+export function strengthLevel(elo: number | null | undefined): StrengthLevel | null{
+    if (elo === undefined || elo === null) return null;
+    let best = STRENGTH_LEVELS[0];
+    for (const level of STRENGTH_LEVELS){
+        if (Math.abs(level.elo - elo) < Math.abs(best.elo - elo)) best = level;
+    }
+    return best;
+}
+
+function pickWeighted(candidates: SearchResult[], maximizing: boolean, temperature: number, random: () => number): AiMove{
+    const loss = (r: SearchResult) => maximizing ? candidates[0].score - r.score : r.score - candidates[0].score;
+    const weights = candidates.map(r => Math.exp(-loss(r) / temperature));
+    let roll = random() * weights.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < candidates.length; i++){
+        roll -= weights[i];
+        if (roll < 0) return candidates[i].move;
+    }
+    return candidates[0].move;
+}
+
 // `history` is the game so far (positions before the state being searched; a trailing copy of it is ignored).
-export type SearchOptions = { depth?: number; timeLimitMs?: number; history?: GameState[] };
+// `elo` limits strength (see STRENGTH_LEVELS); omit it for full, deterministic strength. `random` only affects limited levels.
+export type SearchOptions = { depth?: number; timeLimitMs?: number; history?: GameState[]; elo?: number | null; random?: () => number };
 
 // Anything that can pick a move for the side to move; swap in another engine here.
 export interface MoveAgent{
-    chooseMove(state: GameState, history?: GameState[]): Promise<AiMove | null>;
+    chooseMove(state: GameState, history?: GameState[], elo?: number | null): Promise<AiMove | null>;
     cancel(): void;
 }
 
 // Iterative deepening: depth 1 always completes, deeper rounds are dropped if the time limit hits.
 export function findBestMove(state: GameState, options: SearchOptions = {}): AiMove | null{
+    const level = strengthLevel(options.elo);
+    if (level !== null) return findLimitedMove(state, options, level);
     const maxDepth = options.depth ?? DEFAULT_DEPTH;
     const deadline = Date.now() + (options.timeLimitMs ?? DEFAULT_TIME_LIMIT_MS);
     let best: SearchResult | null = null;
@@ -351,4 +416,28 @@ export function findBestMove(state: GameState, options: SearchOptions = {}): AiM
         if (Date.now() > deadline) break;
     }
     return best === null ? null : best.move;
+}
+
+function findLimitedMove(state: GameState, options: SearchOptions, level: StrengthLevel): AiMove | null{
+    const maxDepth = Math.min(options.depth ?? level.depth, level.depth);
+    const deadline = Date.now() + Math.min(options.timeLimitMs ?? level.timeMs, level.timeMs);
+    const maximizing = state.turn === 'w';
+    let candidates: SearchResult[] = [];
+    const killers: Killers = [];
+    for (let depth = 1; depth <= maxDepth; depth++){
+        try {
+            const found = searchRootCandidates(state, depth, level.margin, depth === 1 ? NO_DEADLINE : deadline, candidates[0]?.move ?? null, killers, options.history ?? []);
+            if (found.length === 0) break;
+            found.sort((a, b) => maximizing ? b.score - a.score : a.score - b.score);
+            candidates = found;
+            if (Math.abs(found[0].score) >= MATE_SCORE - 100) break;
+        } catch (err) {
+            if (err instanceof SearchTimeout) break;
+            throw err;
+        }
+        if (Date.now() > deadline) break;
+    }
+    if (candidates.length === 0) return null;
+    if (Math.abs(candidates[0].score) >= MATE_SCORE - 100) return candidates[0].move;
+    return pickWeighted(candidates, maximizing, level.temperature, options.random ?? Math.random);
 }

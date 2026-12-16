@@ -12,6 +12,7 @@ import { fromFen, toFen } from './engine/fen';
 import { exportPgn, parsePgn } from './engine/pgn';
 import type { PgnResult } from './engine/pgn';
 import { createWorkerAgent } from './engine/agent';
+import { STRENGTH_LEVELS } from './engine/ai';
 import { isMuted, playSound, setMuted, unlockAudio } from './ui/sound';
 import { OnlineClient, getToken } from './net/client';
 import { LOW_TIME_MS, formatClock, isTimeControlId } from './net/clock';
@@ -40,6 +41,7 @@ const pgnOutput = document.getElementById('pgn-output') as HTMLTextAreaElement;
 const pgnInput = document.getElementById('pgn-input') as HTMLTextAreaElement;
 const pgnError = document.getElementById('pgn-error')!;
 const opponentSelect = document.getElementById('opponent') as HTMLSelectElement;
+const strengthSelect = document.getElementById('strength') as HTMLSelectElement;
 const onlineLobby = document.getElementById('online-lobby')!;
 const onlineControls = document.getElementById('online-controls')!;
 const onlineStatus = document.getElementById('online-status')!;
@@ -77,6 +79,8 @@ let captured: Piece[] = [];
 
 type Opponent = 'off' | 'w' | 'b';
 let computer: Opponent = 'off';
+// Target Elo of the computer on this engine's own scale; null is full strength (Max).
+let strength: number | null = null;
 let thinking = false;
 let searchId = 0;
 const agent = createWorkerAgent();
@@ -121,7 +125,7 @@ function scheduleComputer(): void{
   if (online !== null || computer !== state.turn || gameOver || thinking || pendingPromotion !== null) return;
   thinking = true;
   const id = ++searchId;
-  agent.chooseMove(state, history.map(h => h.state)).then(move => {
+  agent.chooseMove(state, history.map(h => h.state), strength).then(move => {
     if (id !== searchId) return;
     thinking = false;
     let failed: string | null = null;
@@ -536,6 +540,13 @@ muteBtn.addEventListener('click', () => {
   muteBtn.textContent = isMuted() ? 'Sound: off' : 'Sound: on';
 });
 document.addEventListener('pointerdown', unlockAudio, { once: true });
+for (const level of STRENGTH_LEVELS) strengthSelect.add(new Option(String(level.elo), String(level.elo)));
+strengthSelect.add(new Option('Max', 'max'));
+strengthSelect.value = 'max';
+strengthSelect.addEventListener('change', () => {
+  strength = strengthSelect.value === 'max' ? null : Number(strengthSelect.value);
+  saveSettings();
+});
 opponentSelect.addEventListener('change', () => {
   cancelComputer();
   computer = opponentSelect.value as Opponent;
@@ -566,7 +577,7 @@ function saveGame(): void{
 function saveSettings(): void{
   if (online !== null) return;
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ flipped, muted: isMuted(), computer }));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ flipped, muted: isMuted(), computer, strength }));
   } catch { /* storage unavailable or full */ }
 }
 
@@ -582,11 +593,13 @@ function restoreSaved(): void{
     if (settings !== null && typeof settings === 'object'){
       flipped = settings.flipped === true;
       computer = settings.computer === 'w' || settings.computer === 'b' ? settings.computer : 'off';
+      strength = STRENGTH_LEVELS.some(l => l.elo === settings.strength) ? settings.strength : null;
       setMuted(settings.muted === true);
     }
   } catch { /* ignore corrupt settings */ }
   muteBtn.textContent = isMuted() ? 'Sound: off' : 'Sound: on';
   opponentSelect.value = computer;
+  strengthSelect.value = strength === null ? 'max' : String(strength);
   try {
     const raw = localStorage.getItem(GAME_KEY);
     if (raw === null) return;
@@ -642,6 +655,7 @@ function renderOnline(): void{
   updateClocks();
   const lockable = [restartBtn, undoBtn, importFenBtn, importPgnBtn, opponentSelect, fenInput, pgnInput] as HTMLButtonElement[];
   for (const el of lockable) el.disabled = online !== null;
+  strengthSelect.disabled = online !== null || computer === 'off';
   onlineLobby.hidden = online !== null;
   onlineControls.hidden = online === null;
   if (online === null){
