@@ -78,17 +78,60 @@ const PST: Record<PieceType, number[][]> = {
     ],
 };
 
+const KING_ENDGAME_PST: number[][] = [
+    [-50, -40, -30, -20, -20, -30, -40, -50],
+    [-30, -20, -10, 0, 0, -10, -20, -30],
+    [-30, -10, 20, 30, 30, 20, -10, -30],
+    [-30, -10, 30, 40, 40, 30, -10, -30],
+    [-30, -10, 30, 40, 40, 30, -10, -30],
+    [-30, -10, 20, 30, 30, 20, -10, -30],
+    [-30, -30, 0, 0, 0, 0, -30, -30],
+    [-50, -30, -30, -30, -30, -30, -30, -50],
+];
+
+// Game phase weights per piece (non-pawn material); full starting material totals PHASE_TOTAL.
+const PHASE_WEIGHT: Record<PieceType, number> = { p: 0, n: 1, b: 1, r: 2, q: 4, k: 0 };
+const PHASE_TOTAL = 24;
+const BISHOP_PAIR_BONUS = 30;
+
 // Score in centipawns from white's perspective (positive favors white).
 export function evaluate(state: GameState): number{
+    const board = state.board;
     let score = 0;
+    let phase = 0;
+    let kingMg = 0;
+    let kingEg = 0;
+    let whiteBishops = 0;
+    let blackBishops = 0;
     for (let row = 0; row < 8; row++){
+        const rank = board[row];
         for (let col = 0; col < 8; col++){
-            const piece = getPiece(state.board, { row, col });
+            const piece = rank[col];
             if (piece === null) continue;
-            if (piece.color === 'w') score += PIECE_VALUES[piece.type] + PST[piece.type][row][col];
-            else score -= PIECE_VALUES[piece.type] + PST[piece.type][7 - row][col];
+            const type = piece.type;
+            phase += PHASE_WEIGHT[type];
+            if (piece.color === 'w'){
+                if (type === 'k'){
+                    kingMg += PST.k[row][col];
+                    kingEg += KING_ENDGAME_PST[row][col];
+                } else {
+                    score += PIECE_VALUES[type] + PST[type][row][col];
+                    if (type === 'b') whiteBishops++;
+                }
+            } else if (type === 'k'){
+                kingMg -= PST.k[7 - row][col];
+                kingEg -= KING_ENDGAME_PST[7 - row][col];
+            } else {
+                score -= PIECE_VALUES[type] + PST[type][7 - row][col];
+                if (type === 'b') blackBishops++;
+            }
         }
     }
+    if (whiteBishops >= 2) score += BISHOP_PAIR_BONUS;
+    if (blackBishops >= 2) score -= BISHOP_PAIR_BONUS;
+    const mg = phase > PHASE_TOTAL ? PHASE_TOTAL : phase;
+    // Integer interpolation keeps the result deterministic.
+    score += Math.trunc((kingMg * mg + kingEg * (PHASE_TOTAL - mg)) / PHASE_TOTAL);
     return score;
 }
 
