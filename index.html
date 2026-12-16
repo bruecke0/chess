@@ -8,30 +8,7 @@
 <button id="flip">Flip board</button>
 <button id="mute">Sound: on</button>
 <button id="review-open" title="Step through the game and analyze every move with the engine">Review game</button>
-<section id="review" hidden>
-  <h3>Game review</h3>
-  <div id="review-nav">
-    <button id="review-first" aria-label="First position" title="First (Home)">&#9198;</button>
-    <button id="review-prev" aria-label="Previous move" title="Previous (Left)">&#9664;</button>
-    <button id="review-next" aria-label="Next move" title="Next (Right)">&#9654;</button>
-    <button id="review-last" aria-label="Last position" title="Last (End)">&#9197;</button>
-  </div>
-  <div id="review-eval">
-    <div id="eval-bar" title="White's advantage (engine evaluation)"><div id="eval-fill"></div></div>
-    <span id="eval-text"></span>
-  </div>
-  <div id="review-verdict"></div>
-  <button id="review-show-better" hidden>Show better move</button>
-  <svg id="review-graph" preserveAspectRatio="none" aria-label="Evaluation graph"></svg>
-  <div id="review-progress">
-    <progress id="review-bar" max="1" value="0"></progress>
-    <span id="review-progress-text"></span>
-    <button id="review-cancel">Cancel</button>
-    <button id="review-analyze">Analyze</button>
-  </div>
-  <div id="review-summary"></div>
-  <button id="review-exit">Exit review</button>
-</section>
+
 <label>Play vs computer: <select id="opponent"><option value="off">Off</option><option value="b">Computer plays Black</option><option value="w">Computer plays White</option></select></label>
 <label>Computer strength: <select id="strength" title="Approximate Elo on this engine's own scale, not a FIDE or Lichess rating"></select></label>
 <small id="strength-hint">Elo is relative to this engine, not FIDE/Lichess.</small>
@@ -76,11 +53,34 @@
 </aside>
 <main id="stage">
 <div id="captured-w" class="captured"></div>
-<div id="app"></div>
+<div id="board-row"><div id="eval-bar" title="White's advantage (engine evaluation)" hidden><div id="eval-fill"></div></div><div id="app"></div></div>
 <div id="captured-b" class="captured"></div>
 <div id="promotion"></div>
 </main>
 <div id="moves"></div>
+<section id="review" hidden>
+  <div id="review-head">
+    <div id="review-verdict"></div>
+    <span id="eval-text"></span>
+  </div>
+  <button id="review-show-better" hidden>Show better move</button>
+  <div id="review-summary"></div>
+  <div id="review-moves-slot"></div>
+  <svg id="review-graph" preserveAspectRatio="none" aria-label="Evaluation graph"></svg>
+  <div id="review-progress">
+    <progress id="review-bar" max="1" value="0"></progress>
+    <span id="review-progress-text"></span>
+    <button id="review-cancel">Cancel</button>
+    <button id="review-analyze">Analyze</button>
+  </div>
+  <div id="review-nav">
+    <button id="review-first" aria-label="First position" title="First (Home)">&#9198;</button>
+    <button id="review-prev" aria-label="Previous move" title="Previous (Left)">&#9664;</button>
+    <button id="review-next" aria-label="Next move" title="Next (Right)">&#9654;</button>
+    <button id="review-last" aria-label="Last position" title="Last (End)">&#9197;</button>
+  </div>
+  <button id="review-exit">Exit review</button>
+</section>
 </div>
 <div id="fen-dialog" class="io-dialog" hidden>
   <div class="io-card" role="dialog" aria-modal="true" aria-labelledby="fen-title">

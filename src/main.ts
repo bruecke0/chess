@@ -634,6 +634,7 @@ function draw(): void{
     drawReview();
     return;
   }
+  setReviewLayout(false);
   reviewPanel.hidden = true;
   reviewOpenBtn.hidden = !canReview();
   saveGame();
@@ -1041,8 +1042,19 @@ function reviewSlides(r: ReviewSession, from: number, to: number): { from: Posit
 
 // Redraws the board and side panel; `slides` animates the piece movement like normal play.
 // Analysis progress only calls updateReviewPanel, so the board is not rebuilt while a move animates.
+// Review layout: eval bar beside the board, the move list moves into the right-hand review panel.
+function setReviewLayout(on: boolean): void{
+  const layout = document.getElementById('layout')!;
+  const slot = document.getElementById('review-moves-slot')!;
+  layout.classList.toggle('reviewing', on);
+  document.getElementById('eval-bar')!.hidden = !on;
+  if (on && movesE1.parentElement !== slot) slot.appendChild(movesE1);
+  if (!on && movesE1.parentElement === slot) layout.insertBefore(movesE1, reviewPanel);
+}
+
 function drawReview(slides: { from: Position; to: Position }[] = []): void{
   const r = review!;
+  setReviewLayout(true);
   const moveReview = r.index > 0 ? reviewResults()[r.index - 1] : null;
   const alt = r.showBetter && moveReview?.better ? moveReview.better : null;
   const shown = alt ? r.positions[r.index - 1] : r.positions[r.index];
