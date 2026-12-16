@@ -908,6 +908,17 @@ let review: ReviewSession | null = null;
 let reviewJob: ReviewJob | null = null;
 // Analyses are cached per game (start FEN + moves) so each position is searched once, even across re-entering review.
 const reviewCache = new Map<string, (PositionAnalysis | null)[]>();
+const reviewResultCache = new Map<string, (MoveReview | null)[]>();
+let reviewPanelFrame = 0;
+let scrolledIndex = -1;
+// Progress updates are coalesced to one panel refresh per frame so a long game never floods the main thread.
+function scheduleReviewPanel(): void{
+  if (reviewPanelFrame !== 0) return;
+  reviewPanelFrame = requestAnimationFrame(() => {
+    reviewPanelFrame = 0;
+    if (review !== null) updateReviewPanel();
+  });
+}
 const reviewPanel = document.getElementById('review')!;
 const reviewOpenBtn = document.getElementById('review-open') as HTMLButtonElement;
 const gameOverReviewBtn = document.getElementById('gameover-review')!;
@@ -930,11 +941,18 @@ function reviewAnalyses(): (PositionAnalysis | null)[]{
 function reviewResults(): (MoveReview | null)[]{
   const r = review!;
   const a = reviewAnalyses();
-  return r.list.map((m, i) => {
+  // Classification is cached; only moves whose neighbouring analyses just arrived are computed.
+  let cached = reviewResultCache.get(r.key);
+  if (cached === undefined){
+    cached = r.list.map(() => null);
+    reviewResultCache.set(r.key, cached);
+  }
+  for (let i = 0; i < r.list.length; i++){
     const before = a[i];
     const after = a[i + 1];
-    return before && after ? classifyMove(r.positions[i], m, before, after) : null;
-  });
+    if (cached[i] === null && before && after) cached[i] = classifyMove(r.positions[i], r.list[i], before, after);
+  }
+  return cached;
 }
 
 function enterReview(imported = false): void{
@@ -948,6 +966,7 @@ function enterReview(imported = false): void{
   const positions = replayPositions(fromFen(startFen), list);
   const key = `${startFen}|${JSON.stringify(list)}`;
   if (!reviewCache.has(key)) reviewCache.set(key, positions.map(() => null));
+  scrolledIndex = -1;
   review = { positions, sans: moves.slice(), list, key, index: positions.length - 1, showBetter: false };
   startReviewAnalysis();
   draw();
@@ -968,12 +987,12 @@ function startReviewAnalysis(): void{
   if (todo.length === 0) return;
   const job = startReview({ positions: todo, timeMs: REVIEW_TIME_MS, maxDepth: REVIEW_MAX_DEPTH }, (index, analysis) => {
     analyses[index] = analysis;
-    if (review === r) updateReviewPanel();
+    if (review === r) scheduleReviewPanel();
   });
   reviewJob = job;
   const finished = () => {
     if (reviewJob === job) reviewJob = null;
-    if (review === r) updateReviewPanel();
+    if (review === r) scheduleReviewPanel();
   };
   job.done.then(finished, err => {
     console.error(err);
@@ -1048,7 +1067,8 @@ function updateReviewPanel(): void{
   const analyses = reviewAnalyses();
   const moveReview = r.index > 0 ? results[r.index - 1] : null;
   const alt = r.showBetter && moveReview?.better ? moveReview.better : null;
-  renderReviewMoves(movesE1, r.sans, results, r.index, setReviewIndex, startNumber, startsWithBlack);
+  renderReviewMoves(movesE1, r.sans, results, r.index, setReviewIndex, startNumber, startsWithBlack, scrolledIndex !== r.index);
+  scrolledIndex = r.index;
   renderEvalBar(document.getElementById('eval-fill')!, document.getElementById('eval-text')!, analyses[r.index]);
   renderEvalGraph(document.getElementById('review-graph') as unknown as SVGSVGElement, analyses, r.index, setReviewIndex);
   renderSummary(document.getElementById('review-summary')!, results.some(x => x !== null) ? summarize(results, r.positions[0].turn) : null);

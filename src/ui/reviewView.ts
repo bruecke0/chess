@@ -16,7 +16,9 @@ export function renderReviewMoves(
     onSelect: (index: number) => void,
     startNumber = 1,
     startsWithBlack = false,
+    scrollToCurrent = true,
 ): void {
+    const scrollTop = container.scrollTop;
     container.innerHTML = '';
     const list: (number | null)[] = moves.map((_, i) => i);
     if (startsWithBlack) list.unshift(null);
@@ -40,7 +42,14 @@ export function renderReviewMoves(
         }
         container.appendChild(line);
     }
-    container.querySelector('.current')?.scrollIntoView({ block: 'nearest' });
+    container.scrollTop = scrollTop;
+    const current_ = container.querySelector<HTMLElement>('.current');
+    // Scroll only the move list itself (never the page), and only when the selection changed.
+    if (scrollToCurrent && current_ !== null) {
+        const top = current_.offsetTop - container.offsetTop;
+        if (top < container.scrollTop) container.scrollTop = top;
+        else if (top + current_.offsetHeight > container.scrollTop + container.clientHeight) container.scrollTop = top + current_.offsetHeight - container.clientHeight;
+    }
 }
 
 // White's share of the bar (0..1), squashed so +-GRAPH_CAP_CP is nearly full.
@@ -115,6 +124,9 @@ export function renderSummary(container: HTMLElement, summary: Record<Color, Sid
     const head = table.createTHead().insertRow();
     for (const text of ['', 'White', 'Black']) head.insertCell().textContent = text;
     const rows: [string, (s: SideSummary) => string][] = [
+        ['Brilliant (!!)', s => String(s.brilliant)],
+        ['Best', s => String(s.best)],
+        ['Good', s => String(s.good)],
         ['Inaccuracies', s => String(s.inaccuracy)],
         ['Mistakes', s => String(s.mistake)],
         ['Blunders', s => String(s.blunder)],

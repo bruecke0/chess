@@ -1,4 +1,5 @@
-import { hasLegalMoves, isInCheck } from './check';
+import { getPiece } from './board';
+import { getLegalMoves, hasLegalMoves, isInCheck } from './check';
 import { applyMove } from './game';
 import { moveToSan } from './notation';
 import { MATE_SCORE } from './ai';
@@ -11,7 +12,7 @@ export type ReviewMove = { from: Position; to: Position; promotion?: PieceType }
 export const REVIEW_TIME_MS = 500;
 export const REVIEW_MAX_DEPTH = 10;
 
-export type Quality = 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder';
+export type Quality = 'brilliant' | 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder';
 
 // Centipawn loss (mover's perspective, vs the engine's best move) up to which a move gets each label, checked in order.
 // Losses are measured on scores clamped to +/-LOSS_CLAMP_CP so throwing away an already decisive edge is not over-penalised.
@@ -24,7 +25,53 @@ export const QUALITY_THRESHOLDS: readonly { quality: Quality; maxLoss: number }[
 ];
 export const LOSS_CLAMP_CP = 600;
 
+// Brilliant: a (near-)best move that gives up material by exchange analysis on the destination square, i.e. the piece
+// ends up lost for less than it wins, without hurting the mover's evaluation, in a position that is neither already
+// decisively won beforehand nor lost afterwards.
+export const BRILLIANT = {
+    maxLoss: 15,          // centipawn loss allowed versus the engine's best move
+    minSacrifice: 150,    // net material given up (cp): a minor piece for a pawn, an exchange sacrifice, etc.
+    maxAdvantageBefore: 300, // mover's eval before the move must be below this (not already completely winning)
+    minEvalAfter: -100,   // mover's eval after the move must be above this (not lost)
+};
+
+const PIECE_VALUES: Record<PieceType, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+
+// Net material the side to move wins by capturing on square and continuing the exchange (never negative).
+function exchangeGain(state: GameState, square: Position, depth = 0): number{
+    const target = getPiece(state.board, square);
+    if (target === null || depth > 12) return 0;
+    let least: Position | null = null;
+    let leastValue = Infinity;
+    for (let row = 0; row < 8; row++){
+        for (let col = 0; col < 8; col++){
+            const piece = getPiece(state.board, { row, col });
+            if (piece === null || piece.color !== state.turn) continue;
+            const value = piece.type === 'k' ? 10000 : PIECE_VALUES[piece.type];
+            if (value >= leastValue) continue;
+            if (getLegalMoves(state, { row, col }).some(m => m.row === square.row && m.col === square.col)){
+                least = { row, col };
+                leastValue = value;
+            }
+        }
+    }
+    if (least === null) return 0;
+    const next = applyMove(state, least, square);
+    return Math.max(0, PIECE_VALUES[target.type] - exchangeGain(next, square, depth + 1));
+}
+
+// Material the mover gives up with this move after the opponent's best capture sequence on the destination (cp).
+export function sacrificeValue(before: GameState, move: ReviewMove): number{
+    const taken = getPiece(before.board, move.to);
+    const mover = getPiece(before.board, move.from);
+    const enPassant = mover !== null && mover.type === 'p' && move.from.col !== move.to.col && taken === null;
+    const gained = enPassant ? PIECE_VALUES.p : taken === null ? 0 : PIECE_VALUES[taken.type];
+    const after = applyMove(before, move.from, move.to, move.promotion);
+    return exchangeGain(after, move.to) - gained;
+}
+
 export const QUALITY_INFO: Record<Quality, { label: string; symbol: string }> = {
+    brilliant: { label: 'Brilliant', symbol: '!!' },
     best: { label: 'Best', symbol: '' },
     good: { label: 'Good', symbol: '' },
     inaccuracy: { label: 'Inaccuracy', symbol: '?!' },
@@ -100,7 +147,12 @@ export function classifyMove(before: GameState, move: ReviewMove, analysisBefore
         quality = 'blunder';
         loss = Math.max(loss, 2 * LOSS_CLAMP_CP);
     }
-    const better = isBest || best === null || quality === 'best' ? null : { move: best, san: sanWithCheck(before, best) };
+    if ((quality === 'best' || quality === 'good') && loss <= BRILLIANT.maxLoss && was < BRILLIANT.maxAdvantageBefore
+        && now > BRILLIANT.minEvalAfter && !isMateScore(was) && !isMateScore(now)
+        && sacrificeValue(before, move) >= BRILLIANT.minSacrifice){
+        quality = 'brilliant';
+    }
+    const better = isBest || best === null || quality === 'best' || quality === 'brilliant' ? null : { move: best, san: sanWithCheck(before, best) };
     return { quality, loss, better };
 }
 
@@ -109,7 +161,7 @@ export type SideSummary = Record<Quality, number> & { moves: number; averageLoss
 // Counts per quality and the mean centipawn loss per move for each side. Indices of `reviews` are move indices
 // (move 0 is played by `startTurn`).
 export function summarize(reviews: (MoveReview | null)[], startTurn: Color): Record<Color, SideSummary>{
-    const empty = (): SideSummary => ({ best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0, moves: 0, averageLoss: 0 });
+    const empty = (): SideSummary => ({ brilliant: 0, best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0, moves: 0, averageLoss: 0 });
     const result: Record<Color, SideSummary> = { w: empty(), b: empty() };
     const totals: Record<Color, number> = { w: 0, b: 0 };
     reviews.forEach((r, i) => {
