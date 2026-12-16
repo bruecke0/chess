@@ -963,6 +963,7 @@ function enterReview(imported = false): void{
   pendingPromotion = null;
   promotionE1.innerHTML = '';
   dismissGameOver();
+  if (document.getElementById('settings-panel')!.classList.contains('open')) document.getElementById('settings-close')!.click();
   const list = moveList.slice();
   const positions = replayPositions(fromFen(startFen), list);
   const key = `${startFen}|${JSON.stringify(list)}`;

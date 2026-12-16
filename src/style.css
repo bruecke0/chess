@@ -606,9 +606,9 @@ body { box-sizing: border-box; height: 100vh; min-height: 0; overflow-x: hidden;
 #layout.reviewing { grid-template-columns: auto minmax(280px, 380px); }
 #layout.reviewing #sidebar { display: none; }
 #layout.reviewing #stage { grid-column: 1; }
-#layout.reviewing #review { grid-column: 2; align-self: center; max-height: calc(100vh - 32px); min-height: 0; overflow: hidden; }
-#layout.reviewing #review-moves-slot { flex: 1 1 auto; min-height: 120px; display: flex; }
-#layout.reviewing #moves { display: block; flex: 1; max-height: none; overflow-y: auto; margin: 0; }
+#layout.reviewing #review { grid-column: 2; align-self: center; max-height: calc(100vh - 32px); min-height: 0; overflow-y: auto; }
+#layout.reviewing #review-moves-slot { flex: none; display: block; }
+#layout.reviewing #moves { display: block; flex: none; height: auto; max-height: min(220px, 25vh); overflow-y: auto; margin: 0; }
 #review-head #review-verdict { min-height: 0; flex: 1; }
 #review-head #eval-text { font-weight: bold; }
 #review-summary { max-height: 30vh; overflow-y: auto; }
