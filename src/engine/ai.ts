@@ -418,6 +418,40 @@ export function findBestMove(state: GameState, options: SearchOptions = {}): AiM
     return best === null ? null : best.move;
 }
 
+// Full-strength evaluation of a single position for post-game review. `score` is white-perspective centipawns
+// (mate scores are +/-(MATE_SCORE - plies)); `move` is the engine's best move, null when the game is over there.
+// Deterministic apart from the time limit, and independent of the player-facing strength levels.
+export type PositionAnalysis = { move: AiMove | null; score: number; depth: number };
+export type AnalysisOptions = { timeLimitMs?: number; maxDepth?: number };
+export const ANALYSIS_MAX_DEPTH = 12;
+
+export function analyzePosition(state: GameState, options: AnalysisOptions = {}): PositionAnalysis{
+    if (isInsufficientMaterial(state.board) || state.halfmoveClock >= 100) return { move: null, score: 0, depth: 0 };
+    if (!hasLegalMoves(state)){
+        const mated = isInCheck(state.board, state.turn);
+        return { move: null, score: !mated ? 0 : state.turn === 'w' ? -MATE_SCORE : MATE_SCORE, depth: 0 };
+    }
+    const maxDepth = options.maxDepth ?? ANALYSIS_MAX_DEPTH;
+    const deadline = Date.now() + (options.timeLimitMs ?? DEFAULT_TIME_LIMIT_MS);
+    let best: SearchResult | null = null;
+    let reached = 0;
+    const killers: Killers = [];
+    for (let depth = 1; depth <= maxDepth; depth++){
+        try {
+            const result = searchRoot(state, depth, true, depth === 1 ? NO_DEADLINE : deadline, best?.move ?? null, true, killers);
+            if (result === null) break;
+            best = result;
+            reached = depth;
+            if (Math.abs(result.score) >= MATE_SCORE - 100) break;
+        } catch (err) {
+            if (err instanceof SearchTimeout) break;
+            throw err;
+        }
+        if (Date.now() > deadline) break;
+    }
+    return best === null ? { move: null, score: 0, depth: 0 } : { move: best.move, score: best.score, depth: reached };
+}
+
 function findLimitedMove(state: GameState, options: SearchOptions, level: StrengthLevel): AiMove | null{
     const maxDepth = Math.min(options.depth ?? level.depth, level.depth);
     const deadline = Date.now() + Math.min(options.timeLimitMs ?? level.timeMs, level.timeMs);

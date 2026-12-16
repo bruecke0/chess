@@ -555,3 +555,41 @@ body { box-sizing: border-box; height: 100vh; min-height: 0; overflow: hidden; }
 .clock.low { color: var(--neon); border-color: var(--neon); animation: clock-pulse 1s ease-in-out infinite; }
 .clock.active.low { color: var(--on-accent); }
 @keyframes clock-pulse { 50% { box-shadow: 0 0 18px var(--neon); } }
+
+/* Post-game review */
+.board { position: relative; }
+.board-arrow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.board-arrow line { stroke: rgba(60, 150, 70, 0.85); stroke-width: 0.16; stroke-linecap: round; }
+.board-arrow polygon { fill: rgba(60, 150, 70, 0.85); }
+#review { display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+#review[hidden], #review-show-better[hidden], #review-open[hidden], #gameover-review[hidden] { display: none; }
+#review h3 { margin: 0; color: var(--neon); }
+#review-nav { display: flex; gap: 6px; }
+#review-nav button { flex: 1; }
+#review-eval { display: flex; align-items: center; gap: 8px; }
+#eval-bar { position: relative; flex: 1; height: 14px; overflow: hidden; border: 1px solid var(--border); border-radius: 7px; background: var(--piece-b); }
+#eval-fill { position: absolute; left: 0; bottom: 0; top: auto; width: 100%; height: 50%; background: var(--piece-w); transition: height 0.2s; }
+#eval-text { min-width: 5ch; text-align: right; font-variant-numeric: tabular-nums; }
+#review-verdict { min-height: 2.6em; color: var(--ink); }
+#review-graph { width: 100%; height: 60px; cursor: pointer; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+#review-graph .graph-mid { stroke: var(--border); stroke-width: 1; }
+#review-graph .graph-line { fill: none; stroke: var(--neon); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+#review-graph .graph-area { fill: var(--neon-faint); }
+#review-graph .graph-cursor { stroke: var(--ink-dim); stroke-width: 1; vector-effect: non-scaling-stroke; }
+#review-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#review-bar { flex: 1; min-width: 80px; accent-color: var(--neon); }
+#review-progress-text { font-size: 0.8rem; color: var(--ink-dim); }
+#review-summary table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+#review-summary th, #review-summary td { padding: 2px 4px; text-align: right; }
+#review-summary th:first-child, #review-summary td:first-child { text-align: left; }
+#review-summary small { display: block; margin-top: 4px; color: var(--ink-dim); }
+.review-move { padding: 0 4px; font: inherit; color: inherit; background: none; border: 0; border-radius: 4px; box-shadow: none; cursor: pointer; }
+.review-move.current { outline: 2px solid var(--neon); outline-offset: -1px; }
+.review-move.q-best { color: #3a9a4a; }
+.review-move.q-inaccuracy { color: #c99a10; }
+.review-move.q-mistake { color: #d9622b; }
+.review-move.q-blunder { color: #c0392b; font-weight: bold; }
+.q-text-best { color: #3a9a4a; }
+.q-text-inaccuracy { color: #c99a10; }
+.q-text-mistake { color: #d9622b; }
+.q-text-blunder { color: #c0392b; }

@@ -15,6 +15,7 @@ export function renderBoard(
     lastMove: { from: Position; to: Position} | null,
     checkSquare: Position | null = null,
     flipped = false,
+    arrow: { from: Position; to: Position } | null = null,
 ): void {
     container.innerHTML = '';
 
@@ -70,7 +71,37 @@ export function renderBoard(
             boardE1.appendChild(square);
         }
     }
+    if (arrow !== null) boardE1.appendChild(createArrow(arrow.from, arrow.to, flipped));
     container.appendChild(boardE1);
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+// Arrow overlay in 8x8 square units, so it scales with the board.
+function createArrow(from: Position, to: Position, flipped: boolean): SVGSVGElement {
+    const center = (p: Position) => ({ x: (flipped ? 7 - p.col : p.col) + 0.5, y: (flipped ? 7 - p.row : p.row) + 0.5 });
+    const a = center(from);
+    const b = center(to);
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const head = 0.45;
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'board-arrow');
+    svg.setAttribute('viewBox', '0 0 8 8');
+    const shaft = document.createElementNS(SVG_NS, 'line');
+    shaft.setAttribute('x1', String(a.x));
+    shaft.setAttribute('y1', String(a.y));
+    shaft.setAttribute('x2', String(b.x - ux * head * 0.8));
+    shaft.setAttribute('y2', String(b.y - uy * head * 0.8));
+    const tip = document.createElementNS(SVG_NS, 'polygon');
+    const bx = b.x - ux * head;
+    const by = b.y - uy * head;
+    tip.setAttribute('points', `${b.x},${b.y} ${bx - uy * head * 0.7},${by + ux * head * 0.7} ${bx + uy * head * 0.7},${by - ux * head * 0.7}`);
+    svg.append(shaft, tip);
+    return svg;
 }
 
 export function renderPromotion(

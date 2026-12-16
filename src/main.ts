@@ -3,6 +3,12 @@ import { initTheme } from './ui/theme';
 initTheme();
 import { getPiece } from "./engine/board";
 import { animateMoves, renderBoard, renderCaptured, renderMoves, renderPromotion } from "./ui/render";
+import { renderEvalBar, renderEvalGraph, renderReviewMoves, renderSummary } from './ui/reviewView';
+import { startReview } from './engine/reviewAgent';
+import type { ReviewJob } from './engine/reviewAgent';
+import { QUALITY_INFO, REVIEW_MAX_DEPTH, REVIEW_TIME_MS, classifyMove, replayPositions, summarize } from './engine/review';
+import type { MoveReview } from './engine/review';
+import type { PositionAnalysis } from './engine/ai';
 import type { GameState, Piece, PieceType, Position } from './engine/types';
 import { getLegalMoves, hasLegalMoves, isInCheck, findKing } from './engine/check';
 import { applyMove, createInitialState } from './engine/game';
@@ -37,6 +43,7 @@ const fenInput = document.getElementById('fen-input') as HTMLInputElement;
 const fenError = document.getElementById('fen-error')!;
 const exportPgnBtn = document.getElementById('export-pgn')!;
 const importPgnBtn = document.getElementById('import-pgn')!;
+const importReviewPgnBtn = document.getElementById('import-review-pgn')!;
 const pgnOutput = document.getElementById('pgn-output') as HTMLTextAreaElement;
 const pgnInput = document.getElementById('pgn-input') as HTMLTextAreaElement;
 const pgnError = document.getElementById('pgn-error')!;
@@ -118,11 +125,11 @@ function humanTurn(): boolean{
     if (online.conn !== 'open' || online.awaiting || online.role === null || online.role === 'spectator') return false;
     return state.turn === online.role && online.players[online.role === 'w' ? 'b' : 'w'] !== 'empty';
   }
-  return !thinking && state.turn !== computer;
+  return review === null && !thinking && state.turn !== computer;
 }
 
 function scheduleComputer(): void{
-  if (online !== null || computer !== state.turn || gameOver || thinking || pendingPromotion !== null) return;
+  if (online !== null || review !== null || computer !== state.turn || gameOver || thinking || pendingPromotion !== null) return;
   thinking = true;
   const id = ++searchId;
   agent.chooseMove(state, history.map(h => h.state), strength).then(move => {
@@ -148,7 +155,7 @@ function scheduleComputer(): void{
 }
 
 function undo(): void{
-  if (thinking || online !== null) return;
+  if (thinking || online !== null || review !== null) return;
   let count = 1;
   if (computer !== 'off' && history.length >= 1 && history[history.length - 1].state.turn === computer) count = 2;
   if (history.length < count) return;
@@ -169,6 +176,7 @@ function undo(): void{
 
 function importFen(fen: string): void{
   if (online !== null) return;
+  exitReview();
   let imported: GameState;
   try {
     imported = fromFen(fen);
@@ -219,7 +227,7 @@ function currentResult(): PgnResult{
   return '1/2-1/2';
 }
 
-function importPgn(text: string): void{
+function importPgn(text: string, thenReview = false): void{
   if (online !== null) return;
   let game;
   try {
@@ -236,10 +244,12 @@ function importPgn(text: string): void{
   pgnInput.value = '';
   draw();
   document.getElementById('pgn-dialog')!.hidden = true;
+  if (thenReview) enterReview();
 }
 
 function loadGame(start: GameState, list: SavedMove[]): void{
   cancelComputer();
+  exitReview();
   state = start;
   selected = null;
   pendingPromotion = null;
@@ -278,6 +288,7 @@ function loadGame(start: GameState, list: SavedMove[]): void{
 function restart(): void{
   if (online !== null) return;
   cancelComputer();
+  exitReview();
   state = createInitialState();
   selected = null;
   gameOver = false;
@@ -513,6 +524,7 @@ exportPgnBtn.addEventListener('click', () => {
   navigator.clipboard?.writeText(pgn).catch(() => {});
 });
 importPgnBtn.addEventListener('click', () => importPgn(pgnInput.value));
+importReviewPgnBtn.addEventListener('click', () => importPgn(pgnInput.value, true));
 function wireDialog(openId: string, dialogId: string, focusEl: HTMLElement): void{
   const dialog = document.getElementById(dialogId)!;
   const opener = document.getElementById(openId)!;
@@ -618,6 +630,12 @@ function restoreSaved(): void{
 }
 
 function draw(): void{
+  if (review !== null){
+    drawReview();
+    return;
+  }
+  reviewPanel.hidden = true;
+  reviewOpenBtn.hidden = !canReview();
   saveGame();
   saveSettings();
   let targets: Position[] = [];
@@ -653,7 +671,7 @@ const opponentOf = (color: 'w' | 'b'): 'w' | 'b' => color === 'w' ? 'b' : 'w';
 
 function renderOnline(): void{
   updateClocks();
-  const lockable = [restartBtn, undoBtn, importFenBtn, importPgnBtn, opponentSelect, fenInput, pgnInput] as HTMLButtonElement[];
+  const lockable = [restartBtn, undoBtn, importFenBtn, importPgnBtn, importReviewPgnBtn, opponentSelect, fenInput, pgnInput] as HTMLButtonElement[];
   for (const el of lockable) el.disabled = online !== null;
   strengthSelect.disabled = online !== null || computer === 'off';
   onlineLobby.hidden = online !== null;
@@ -867,6 +885,7 @@ function updateGameOver(): void {
     : text.startsWith('STALEMATE') ? 'Draw by stalemate' : `Draw (${text.replace(/^DRAW:\s*/, '')})`;
   const newBtn = document.getElementById('gameover-new') as HTMLButtonElement;
   newBtn.hidden = online !== null;
+  gameOverReviewBtn.hidden = !canReview();
   gameOverEl.hidden = false;
 }
 function dismissGameOver(): void {
@@ -881,6 +900,203 @@ document.getElementById('gameover-new')!.addEventListener('click', () => {
 gameOverEl.addEventListener('click', (e) => { if (e.target === gameOverEl) dismissGameOver(); });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !gameOverEl.hidden) dismissGameOver();
+});
+
+// ---- Post-game review ----
+type ReviewSession = { positions: GameState[]; sans: string[]; list: SavedMove[]; key: string; index: number; showBetter: boolean };
+let review: ReviewSession | null = null;
+let reviewJob: ReviewJob | null = null;
+// Analyses are cached per game (start FEN + moves) so each position is searched once, even across re-entering review.
+const reviewCache = new Map<string, (PositionAnalysis | null)[]>();
+const reviewPanel = document.getElementById('review')!;
+const reviewOpenBtn = document.getElementById('review-open') as HTMLButtonElement;
+const gameOverReviewBtn = document.getElementById('gameover-review')!;
+const reviewBar = document.getElementById('review-bar') as HTMLProgressElement;
+const reviewProgressText = document.getElementById('review-progress-text')!;
+const reviewCancelBtn = document.getElementById('review-cancel')!;
+const reviewAnalyzeBtn = document.getElementById('review-analyze')!;
+const reviewVerdict = document.getElementById('review-verdict')!;
+const reviewBetterBtn = document.getElementById('review-show-better')!;
+
+function canReview(): boolean{
+  return moveList.length > 0 && (online === null || gameOver);
+}
+
+function reviewAnalyses(): (PositionAnalysis | null)[]{
+  return reviewCache.get(review!.key)!;
+}
+
+function reviewResults(): (MoveReview | null)[]{
+  const r = review!;
+  const a = reviewAnalyses();
+  return r.list.map((m, i) => {
+    const before = a[i];
+    const after = a[i + 1];
+    return before && after ? classifyMove(r.positions[i], m, before, after) : null;
+  });
+}
+
+function enterReview(): void{
+  if (review !== null || !canReview()) return;
+  cancelComputer();
+  selected = null;
+  pendingPromotion = null;
+  promotionE1.innerHTML = '';
+  dismissGameOver();
+  const list = moveList.slice();
+  const positions = replayPositions(fromFen(startFen), list);
+  const key = `${startFen}|${JSON.stringify(list)}`;
+  if (!reviewCache.has(key)) reviewCache.set(key, positions.map(() => null));
+  review = { positions, sans: moves.slice(), list, key, index: positions.length - 1, showBetter: false };
+  startReviewAnalysis();
+  draw();
+}
+
+function exitReview(): void{
+  if (review === null) return;
+  reviewJob?.cancel();
+  reviewJob = null;
+  review = null;
+}
+
+function startReviewAnalysis(): void{
+  if (review === null || reviewJob !== null) return;
+  const r = review;
+  const analyses = reviewAnalyses();
+  const todo = r.positions.map((state, index) => ({ index, state })).filter(p => analyses[p.index] === null);
+  if (todo.length === 0) return;
+  const job = startReview({ positions: todo, timeMs: REVIEW_TIME_MS, maxDepth: REVIEW_MAX_DEPTH }, (index, analysis) => {
+    analyses[index] = analysis;
+    if (review === r) draw();
+  });
+  reviewJob = job;
+  const finished = () => {
+    if (reviewJob === job) reviewJob = null;
+    if (review === r) draw();
+  };
+  job.done.then(finished, err => {
+    console.error(err);
+    finished();
+    if (review === r) reviewProgressText.textContent = 'Analysis failed';
+  });
+}
+
+function setReviewIndex(index: number): void{
+  if (review === null) return;
+  review.index = Math.max(0, Math.min(review.positions.length - 1, index));
+  review.showBetter = false;
+  draw();
+}
+
+function reviewCaptured(r: ReviewSession): Piece[]{
+  const taken: Piece[] = [];
+  for (let i = 0; i < r.index; i++){
+    const { from, to } = r.list[i];
+    const before = r.positions[i].board;
+    const mover = getPiece(before, from);
+    let piece = getPiece(before, to);
+    if (piece === null && mover !== null && mover.type === 'p' && from.col !== to.col) piece = getPiece(before, { row: from.row, col: to.col });
+    if (piece !== null) taken.push(piece);
+  }
+  return taken;
+}
+
+function drawReview(): void{
+  const r = review!;
+  const results = reviewResults();
+  const analyses = reviewAnalyses();
+  const moveReview = r.index > 0 ? results[r.index - 1] : null;
+  const alt = r.showBetter && moveReview?.better ? moveReview.better : null;
+  const shown = alt ? r.positions[r.index - 1] : r.positions[r.index];
+  const last = alt || r.index === 0 ? null : r.list[r.index - 1];
+  const inCheck = isInCheck(shown.board, shown.turn);
+  renderBoard(shown.board, app, () => {}, null, [], last, inCheck ? findKing(shown.board, shown.turn) : null, flipped,
+    alt ? { from: alt.move.from, to: alt.move.to } : null);
+  promotionE1.innerHTML = '';
+  const taken = reviewCaptured(r);
+  renderCaptured(flipped ? capturedB : capturedW, taken.filter(p => p.color === 'w'));
+  renderCaptured(flipped ? capturedW : capturedB, taken.filter(p => p.color === 'b'));
+  renderReviewMoves(movesE1, r.sans, results, r.index, setReviewIndex, startNumber, startsWithBlack);
+  renderEvalBar(document.getElementById('eval-fill')!, document.getElementById('eval-text')!, analyses[r.index]);
+  renderEvalGraph(document.getElementById('review-graph') as unknown as SVGSVGElement, analyses, r.index, setReviewIndex);
+  renderSummary(document.getElementById('review-summary')!, results.some(x => x !== null) ? summarize(results, r.positions[0].turn) : null);
+
+  const total = analyses.length;
+  const done = analyses.filter(a => a !== null).length;
+  const running = reviewJob !== null;
+  reviewBar.max = total;
+  reviewBar.value = done;
+  reviewBar.hidden = !running && done === total;
+  reviewProgressText.textContent = done === total ? 'Analysis complete'
+    : `${running ? 'Analyzing' : 'Paused'}: ${done}/${total} positions`;
+  reviewCancelBtn.hidden = !running;
+  reviewAnalyzeBtn.hidden = running || done === total;
+  reviewAnalyzeBtn.textContent = done === 0 ? 'Analyze' : 'Resume';
+
+  reviewVerdict.className = '';
+  reviewVerdict.textContent = '';
+  if (r.index === 0){
+    status.textContent = 'Review: start position';
+    reviewVerdict.textContent = 'Start position';
+  } else {
+    const turn = r.positions[r.index - 1].turn;
+    const number = r.positions[r.index - 1].fullmoveNumber;
+    const label = `${number}${turn === 'w' ? '.' : '...'} ${r.sans[r.index - 1]}`;
+    status.textContent = `Review: ${label}`;
+    if (moveReview === null){
+      reviewVerdict.textContent = `${label} - ${running ? 'analyzing...' : 'not analyzed yet'}`;
+    } else {
+      const info = QUALITY_INFO[moveReview.quality];
+      reviewVerdict.classList.add(`q-text-${moveReview.quality}`);
+      reviewVerdict.textContent = `${label}${info.symbol} - ${info.label}`
+        + (moveReview.loss > 0 ? ` (about ${(moveReview.loss / 100).toFixed(2)} pawns lost)` : '');
+      if (moveReview.better) reviewVerdict.append(document.createElement('br'), `Engine prefers ${moveReview.better.san}`);
+    }
+  }
+  reviewBetterBtn.hidden = !moveReview?.better;
+  reviewBetterBtn.textContent = alt ? 'Back to played position' : 'Show better move';
+  reviewPanel.hidden = false;
+  reviewOpenBtn.hidden = true;
+  animateMoves(app, []);
+  pendingSlides = [];
+  renderOnline();
+  gameOverEl.hidden = true;
+}
+
+reviewOpenBtn.addEventListener('click', enterReview);
+gameOverReviewBtn.addEventListener('click', enterReview);
+document.getElementById('review-exit')!.addEventListener('click', () => { exitReview(); draw(); });
+document.getElementById('review-first')!.addEventListener('click', () => setReviewIndex(0));
+document.getElementById('review-prev')!.addEventListener('click', () => setReviewIndex(review!.index - 1));
+document.getElementById('review-next')!.addEventListener('click', () => setReviewIndex(review!.index + 1));
+document.getElementById('review-last')!.addEventListener('click', () => setReviewIndex(Infinity));
+reviewCancelBtn.addEventListener('click', () => {
+  reviewJob?.cancel();
+  reviewJob = null;
+  draw();
+});
+reviewAnalyzeBtn.addEventListener('click', () => { startReviewAnalysis(); draw(); });
+reviewBetterBtn.addEventListener('click', () => {
+  if (review === null) return;
+  review.showBetter = !review.showBetter;
+  draw();
+});
+document.addEventListener('keydown', e => {
+  if (review === null || e.altKey || e.ctrlKey || e.metaKey) return;
+  const target = e.target as HTMLElement | null;
+  if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+  if (document.querySelector('.io-dialog:not([hidden])') || document.getElementById('settings-panel')!.classList.contains('open')) return;
+  const keys: Record<string, () => void> = {
+    ArrowLeft: () => setReviewIndex(review!.index - 1),
+    ArrowRight: () => setReviewIndex(review!.index + 1),
+    Home: () => setReviewIndex(0),
+    End: () => setReviewIndex(Infinity),
+  };
+  const action = keys[e.key];
+  if (action){
+    e.preventDefault();
+    action();
+  }
 });
 restoreSaved();
 draw();
