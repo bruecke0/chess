@@ -244,7 +244,7 @@ function importPgn(text: string, thenReview = false): void{
   pgnInput.value = '';
   draw();
   document.getElementById('pgn-dialog')!.hidden = true;
-  if (thenReview) enterReview();
+  if (thenReview) enterReview(true);
 }
 
 function loadGame(start: GameState, list: SavedMove[]): void{
@@ -918,8 +918,9 @@ const reviewAnalyzeBtn = document.getElementById('review-analyze')!;
 const reviewVerdict = document.getElementById('review-verdict')!;
 const reviewBetterBtn = document.getElementById('review-show-better')!;
 
+// Review is offered only once the game has ended; importing a PGN for review is the one explicit exception.
 function canReview(): boolean{
-  return moveList.length > 0 && (online === null || gameOver);
+  return moveList.length > 0 && gameOver;
 }
 
 function reviewAnalyses(): (PositionAnalysis | null)[]{
@@ -936,8 +937,8 @@ function reviewResults(): (MoveReview | null)[]{
   });
 }
 
-function enterReview(): void{
-  if (review !== null || !canReview()) return;
+function enterReview(imported = false): void{
+  if (review !== null || (!imported && !canReview()) || moveList.length === 0) return;
   cancelComputer();
   selected = null;
   pendingPromotion = null;
@@ -967,12 +968,12 @@ function startReviewAnalysis(): void{
   if (todo.length === 0) return;
   const job = startReview({ positions: todo, timeMs: REVIEW_TIME_MS, maxDepth: REVIEW_MAX_DEPTH }, (index, analysis) => {
     analyses[index] = analysis;
-    if (review === r) draw();
+    if (review === r) updateReviewPanel();
   });
   reviewJob = job;
   const finished = () => {
     if (reviewJob === job) reviewJob = null;
-    if (review === r) draw();
+    if (review === r) updateReviewPanel();
   };
   job.done.then(finished, err => {
     console.error(err);
@@ -983,9 +984,10 @@ function startReviewAnalysis(): void{
 
 function setReviewIndex(index: number): void{
   if (review === null) return;
+  const from = review.index;
   review.index = Math.max(0, Math.min(review.positions.length - 1, index));
   review.showBetter = false;
-  draw();
+  drawReview(reviewSlides(review, from, review.index));
 }
 
 function reviewCaptured(r: ReviewSession): Piece[]{
@@ -1001,11 +1003,28 @@ function reviewCaptured(r: ReviewSession): Piece[]{
   return taken;
 }
 
-function drawReview(): void{
+// Slides that turn the board of position `from` into position `to` (adjacent positions only; reversed when stepping back).
+function reviewSlides(r: ReviewSession, from: number, to: number): { from: Position; to: Position }[]{
+  if (Math.abs(from - to) !== 1) return [];
+  const forward = to > from;
+  const move = r.list[Math.min(from, to)];
+  const before = r.positions[Math.min(from, to)].board;
+  const mover = getPiece(before, move.from);
+  const slides = [forward ? { from: move.from, to: move.to } : { from: move.to, to: move.from }];
+  if (mover !== null && mover.type === 'k' && Math.abs(move.from.col - move.to.col) === 2){
+    const kingside = move.to.col > move.from.col;
+    const rookFrom = { row: move.from.row, col: kingside ? 7 : 0 };
+    const rookTo = { row: move.from.row, col: kingside ? 5 : 3 };
+    slides.push(forward ? { from: rookFrom, to: rookTo } : { from: rookTo, to: rookFrom });
+  }
+  return slides;
+}
+
+// Redraws the board and side panel; `slides` animates the piece movement like normal play.
+// Analysis progress only calls updateReviewPanel, so the board is not rebuilt while a move animates.
+function drawReview(slides: { from: Position; to: Position }[] = []): void{
   const r = review!;
-  const results = reviewResults();
-  const analyses = reviewAnalyses();
-  const moveReview = r.index > 0 ? results[r.index - 1] : null;
+  const moveReview = r.index > 0 ? reviewResults()[r.index - 1] : null;
   const alt = r.showBetter && moveReview?.better ? moveReview.better : null;
   const shown = alt ? r.positions[r.index - 1] : r.positions[r.index];
   const last = alt || r.index === 0 ? null : r.list[r.index - 1];
@@ -1016,6 +1035,19 @@ function drawReview(): void{
   const taken = reviewCaptured(r);
   renderCaptured(flipped ? capturedB : capturedW, taken.filter(p => p.color === 'w'));
   renderCaptured(flipped ? capturedW : capturedB, taken.filter(p => p.color === 'b'));
+  animateMoves(app, alt ? [] : slides);
+  pendingSlides = [];
+  updateReviewPanel();
+  renderOnline();
+  gameOverEl.hidden = true;
+}
+
+function updateReviewPanel(): void{
+  const r = review!;
+  const results = reviewResults();
+  const analyses = reviewAnalyses();
+  const moveReview = r.index > 0 ? results[r.index - 1] : null;
+  const alt = r.showBetter && moveReview?.better ? moveReview.better : null;
   renderReviewMoves(movesE1, r.sans, results, r.index, setReviewIndex, startNumber, startsWithBlack);
   renderEvalBar(document.getElementById('eval-fill')!, document.getElementById('eval-text')!, analyses[r.index]);
   renderEvalGraph(document.getElementById('review-graph') as unknown as SVGSVGElement, analyses, r.index, setReviewIndex);
@@ -1057,14 +1089,10 @@ function drawReview(): void{
   reviewBetterBtn.textContent = alt ? 'Back to played position' : 'Show better move';
   reviewPanel.hidden = false;
   reviewOpenBtn.hidden = true;
-  animateMoves(app, []);
-  pendingSlides = [];
-  renderOnline();
-  gameOverEl.hidden = true;
 }
 
-reviewOpenBtn.addEventListener('click', enterReview);
-gameOverReviewBtn.addEventListener('click', enterReview);
+reviewOpenBtn.addEventListener('click', () => enterReview());
+gameOverReviewBtn.addEventListener('click', () => enterReview());
 document.getElementById('review-exit')!.addEventListener('click', () => { exitReview(); draw(); });
 document.getElementById('review-first')!.addEventListener('click', () => setReviewIndex(0));
 document.getElementById('review-prev')!.addEventListener('click', () => setReviewIndex(review!.index - 1));
